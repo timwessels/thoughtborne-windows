@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The settings window and the setup wizard open in German on a German Windows.**
+  When no language is stored in the settings yet, they follow the Windows display
+  language: German there, English everywhere else. A language picked with the header
+  toggle still wins and stays. Anyone on a German Windows without a stored language
+  sees German after the update; one click on "English" brings English back for good. Reset
+  to defaults also returns to this language, the one a fresh install on that machine
+  shows. The tool's console stays English. Supersedes D-015, see D-033 (#349).
 - **"No subscription" stands unqualified again, and the Scribe verdict reads as the
   maintainer gave it.** On both start pages and in both READMEs the cost lines say "no
   subscription" without the added remarks on ElevenLabs' monthly plans; the list prices

@@ -51,5 +51,6 @@ numbered item below: `ok`, or `problem - ` plus one sentence.
   Downscale or convert to JPEG before handing one to a vision model with an
   upload size limit; do not crop away the desktop, since items 1 and 2 are about
   what else is on it.
-- The sandbox runs the tool in its shipped default language. A wrong-language UI
-  is not a defect for this checklist; unreadable or clipped text is.
+- The settings window opens in German or English depending on the sandbox's
+  Windows display language (D-033); either is fine here. A wrong-language UI is
+  not a defect for this checklist; unreadable or clipped text is.

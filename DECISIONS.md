@@ -31,12 +31,12 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-012 | The self-test default is `Ctrl+Alt+T`; the umlaut lane stays for overrides | Active; narrowed 2026-09-12 by D-023 (#317) — the override lane is removed, the static-default rule stands |
 | D-013 | In-place updates are replace-only; orphaned files from an older release survive | Active |
 | D-014 | Settings is part of the app: no unsaved-changes guard, one exit, one lane | Active; narrowed 2026-09-06 (#239) — the silent language write is corruption-gated; extended 2026-09-07 (#271) — every save restarts, the keyless close branch is gone. Retires D-005 |
-| D-015 | The settings app defaults to English; German is an explicit opt-in | Active |
+| D-015 | The settings app defaults to English; German is an explicit opt-in | Superseded 2026-12-10 by D-033 (#349) — German again on a German Windows display language; a stored choice still wins |
 | D-016 | The Windows app icon is the pixel mark on a hard-cornered dark-grey tile | Active |
 | D-017 | API keys come from the install directory's `.env` only | Active; 2026-11-17 addendum (#343) — the rule covers `ELEVENLABS_API_KEY` too |
 | D-018 | The console is built for 72 columns and up; there is no second form | Active |
 | D-019 | One canonical hotkey order, and one display grammar for keys | Active; narrowed 2026-09-08 (#290) — the footer's own order moved to `console_ui` |
-| D-020 | Reset to defaults: the app's own settings, never the user's data | Active; extended 2026-09-19 by D-026 — the reset writes through the backup lane, the corrupt-file wording stops claiming loss; see D-008's 2026-11-17 addendum (#343) |
+| D-020 | Reset to defaults: the app's own settings, never the user's data | Active; extended 2026-09-19 by D-026 — the reset writes through the backup lane, the corrupt-file wording stops claiming loss; see D-008's 2026-11-17 addendum (#343); 2026-12-10 addendum (D-033, #349) — the reset writes the display-language default instead of English |
 | D-021 | A checkout names its commit; an installed copy shows the release number alone | Active; extended 2026-09-10 (#306) — a `--dev` test build's suffix travels inside the files, so an installed copy can carry one |
 | D-022 | Mouse buttons are not hotkeys here; the supported route is an external remapper | Active; the pointer's form settled 2026-09-13 (#316) — a tip on how the route works, not a notice about what cannot be bound; the no-mouse-lane substance stands |
 | D-023 | One kind of hotkey key: the layout-resolved `ü` lane is removed | Active |
@@ -49,6 +49,7 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-030 | Rejected hotkey combos: what the tool's own paste and AltGr typing send | Active |
 | D-031 | Hotkey suspend: the armed state ends only through visible user actions; crash recovery is the tool restart | Active |
 | D-032 | The built-in default may be a provider that trains by default; the opt-out is the user's own, documented step | Active |
+| D-033 | The settings app opens in German on a German Windows display language, English otherwise; a stored choice wins | Active; supersedes D-015, amends D-020 |
 
 ---
 
@@ -1205,6 +1206,11 @@ D-011, or D-012 (D-005 is retired by step 3, not this step).
 
 ## D-015 — The settings app defaults to English; German is an explicit opt-in
 
+**Superseded 2026-12-10 by D-033 (#349).** With no stored choice the window opens
+in German again on a German Windows display language; the locale-environment
+fallback of the old `detect_ui_language()` stays gone. The reasoning below is kept
+for the record — D-033 weighs it rather than dismissing it.
+
 Decided 2026-08-22 (maintainer call in session; no issue).
 
 The settings/onboarding window used to auto-select German when the Windows
@@ -1585,6 +1591,14 @@ to a timestamped backup before writing, so the confirmation's corrupt-file
 second body stops claiming the hand-written blocks are lost — they live on in
 the backup, and the wording follows. The confirmation itself, the forced
 values and the settings-not-data line stand. See D-026.
+
+**2026-12-10 addendum (D-033, #349).** The reset writes `ui.language` as the
+display-language default — German on a German Windows display language, English
+otherwise — instead of the literal `"en"`, so after a reset the window shows what
+a fresh install on that machine shows. The value is still forced, not diffed: it
+comes from the probe, never from the form or the window's current language. On
+that one point this supersedes "English" in the first bullet, `ui_language="en"`
+in the third, and the D-015 clause of the closing line.
 
 Do not reintroduce: a reset that deletes API keys, the `vocabulary` or
 `soniox_endpointing` blocks, any `_comment`, or a settings file wholesale; a
@@ -2236,3 +2250,66 @@ state of the switch. A provider with no opt-out is still not integrated.
 
 Respects D-008 (precedence and the fall-through untouched) and D-028 (the engine
 picker stays key-agnostic and grows no guard of its own).
+
+---
+
+## D-033 — The settings app opens in German on a German Windows display language, English otherwise; a stored choice wins
+
+Decided 2026-12-10 (#349; maintainer call in dialog, superseding D-015 okayed).
+This is the second time the call turns: before D-015 the window followed the
+display language (#144, 2026-07-21), D-015 made it English, and this entry
+brings the display language back. So both sides are written down here.
+
+With no stored `ui.language`, the settings window and the first-run wizard open in
+German when the Windows display language is German, and in English otherwise. A
+stored choice wins in both directions. The header toggle and its self-persist are
+unchanged (D-014), and opening the window still writes nothing.
+
+- **What changed since D-015.** D-015 rested on a consideration. Since then the
+  maintainer has set the tool up for several people, all of them on a German
+  Windows, and each met the wizard in English although a German one ships with it.
+  That observation from real installs is what turned the call. The issue added
+  that the wizard is the one place with real prose to read, that it comes first,
+  and that its closing page (#178) explains the tool in the wizard's language,
+  written for exactly a German wizard in front of the English console.
+- **D-015's objection still holds, and its cost is accepted.** The tool itself
+  speaks English, and installer, console and uninstaller read no language
+  setting. On a German Windows the seam D-015 removed is back: English installer,
+  German wizard, English console. The maintainer decided with that seam in view.
+  The real answer to it is console localization (#184), which stays parked. Until
+  then the seam is the accepted price, not a bug to fix by flipping this default
+  again.
+- **The probe.** Only the Windows display language (`GetUserDefaultUILanguage`),
+  and only its primary language, so every German display language counts, whatever
+  the country. Region format and keyboard layout are not signals: an English
+  Windows with German region settings keeps English. Off Windows, and whenever the
+  probe fails, the answer is English as a constant. The locale environment is not
+  read; the old `detect_ui_language()` fell back to it, and that fallback would flip
+  the off-Windows test ladder on a developer machine with `LANG=de_DE`.
+- **The writers follow the default.** The two places that wrote a literal `"en"`
+  write the display-language default instead: the Machine Room reset (D-020, see
+  its addendum), so a reset leaves the window in the language a fresh install on
+  that machine shows, and the save's normalization of an invalid `ui` block
+  (D-026's "shown default", which is now this default).
+
+Accepted consequences, named in #349 before the decision: existing users on a
+German Windows who never toggled see German after the update; one click brings
+English back, and it stays. The same jump happened in the other direction with
+D-015.
+
+Found while building, not named in the issue: a stored `"en"` the user never picked
+with the toggle counts as a stored choice too. Whoever ran a reset between D-020
+and this entry, or had a save normalize an invalid `ui` block since D-026, carries
+such an `"en"` and keeps English on a German Windows.
+
+Do not reintroduce: the locale-environment fallback (`LANG`, `LC_*`, the `locale`
+module); region format or keyboard layout as a language signal; detecting once at
+first open and storing the result (that writes on open, against D-014); a reset
+that writes a fixed language; a save from the window that does not pass the
+display-language default into the normalization of an invalid `ui` block. A
+return to a constant default needs a new decision that answers the observation
+above, not only the seam.
+
+Supersedes D-015. Amends D-020 (the reset's language). Respects D-002 (no new
+writer), D-014 (toggle and self-persist untouched, opening writes nothing) and
+D-026 (an invalid entry still normalizes to the shown default).

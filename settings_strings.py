@@ -8,12 +8,13 @@ maintained side by side; `test_settings_io.py` imports this module off-Windows t
 assert the two tables carry the exact same key set (a missing translation is a
 test failure, not a silent English leak).
 
-The app starts in English unless a stored `ui.language` says otherwise (D-015):
-the tool itself speaks English, so the settings default matches; German is one
-header-toggle away and the choice self-persists. The system display language is
-deliberately not consulted (the `detect_ui_language()` that once did is gone),
-which also keeps this module pure string tables -- importing it never touches
-ctypes, and the i18n completeness test depends on that.
+The app starts in the stored `ui.language`; without one it starts in
+`default_ui_language()` (D-033): German on a German Windows display language,
+English otherwise -- and English as a constant off Windows or whenever the probe
+fails, with no look at the locale environment. The header toggle switches either
+way and the choice self-persists (D-014). The probe imports ctypes inside the
+function, so importing this module never touches ctypes; the i18n completeness
+test depends on that.
 
 Two wording contracts are load-bearing (mirror them if either source changes):
   - `engine.desc.*` EN equals `config.API_DISPLAY[api]["descriptor"]` (one engine
@@ -930,6 +931,32 @@ _TABLES = {"en": _EN, "de": _DE}
 def available_languages() -> tuple:
     """The UI languages this module carries, DE first (the tool's own default)."""
     return ("de", "en")
+
+
+def language_for_langid(langid: int) -> str:
+    """'de' when a Windows LANGID's primary language (its low 10 bits) is German
+    (0x07) -- every German display language counts, whatever the country --
+    else 'en'."""
+    return "de" if (langid & 0x3FF) == 0x07 else "en"
+
+
+def _windows_ui_langid() -> int:
+    """The user's Windows display language (GetUserDefaultUILanguage). Raises off
+    Windows: ctypes has no WinDLL there."""
+    import ctypes
+    kernel32 = ctypes.WinDLL("kernel32")   # own instance: no restype on ctypes.windll
+    kernel32.GetUserDefaultUILanguage.restype = ctypes.c_ushort
+    return kernel32.GetUserDefaultUILanguage()
+
+
+def default_ui_language() -> str:
+    """The window language when no `ui.language` is stored (D-033). Any failure --
+    off Windows always -- answers 'en'; the locale environment is never read, so a
+    developer machine's LANG cannot flip the off-Windows ladder."""
+    try:
+        return language_for_langid(_windows_ui_langid())
+    except Exception:
+        return "en"
 
 
 def t(key: str, lang: str = "de") -> str:

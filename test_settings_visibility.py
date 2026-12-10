@@ -69,14 +69,28 @@ which is both the dead guard against an over-broad gate and the proof that the c
 is probed fresh per write rather than latched at load. It runs against a tempdir-patched
 `config.SCRIPT_DIR`; unlike the read-only display checks above, this one WRITES.
 
+Beside it, `test_default_language_with_display` opens the real window -- wizard and
+everyday dialog -- with `settings_strings.default_ui_language` replaced per scene, since
+off Windows the real probe always answers English (D-033). With no stored `ui.language`
+(no file, or a file without a `ui` block, or an invalid value) the window comes up in the
+probe's language -- `self.lang`, the header toggle, the window title and the whole tab
+strip; a stored "en" wins over a German probe and a stored "de" over an English one; and
+opening leaves the folder as found: no file created, an existing one byte-identical
+(D-014). The scenes are each other's counter-probe, the same files opening German or
+English with the probe alone flipped. Each scene builds its own root.
+
 A fifth, `test_reset_with_display`, drives the #282 reset through the real window --
 since #263 over the D-026 backup lane. The Machine Room button exists in the everyday
 dialog and not in the wizard, follows the language switch, and sits behind a
 confirmation that really is the gate: a declined one leaves the file byte-identical.
 The fixture is deliberately ASYMMETRIC (the #312 cross-read) -- German window,
-push-to-talk ON -- so the two forced literals ("en", False) differ observably from any
-derivation from the form, and the lane proves its own sensitivity per run by driving
-each derivation as a mutation (red), then taking it back (green). A confirmed reset
+push-to-talk ON -- so the two forced values (the probe's language, English off Windows,
+and False) differ observably from any derivation from the form, and the lane proves its
+own sensitivity per run by driving each derivation as a mutation (red), then taking it
+back (green). A mirror scene sets the probe to German under an English window: the
+reset must write "de" (D-033, D-020 addendum), and a forced "en" -- the literal the
+reset wrote before D-033, invisible off Windows otherwise -- is driven as a mutation
+and must turn the lane red. A confirmed reset
 over the healthy file puts the four managed keys back, leaves the vocabulary, the
 hand-tuned trigger and the .env alone, creates NO backup and reaches the restart
 handshake (stubbed -- unstubbed it would write a real restart signal and destroy the
@@ -937,7 +951,7 @@ def test_empty_label_sweep_with_display():
     # Two windows carry the four passes: the everyday dialog and the wizard -- the
     # surface a new user meets first, built exactly once in the whole ladder before
     # this and looked at only for the absence of the reset button. Each is swept as
-    # __init__ leaves it (English, D-015) and again after a language switch through
+    # __init__ leaves it (English off Windows, D-033) and again after a switch through
     # render_all, the re-render path #281 broke. Read-only: no _on_lang, so nothing is
     # written, and config.SCRIPT_DIR points at a tempdir carrying a fixture .env, so
     # the surface cannot depend on the maintainer's own keys or settings file.
@@ -1366,7 +1380,9 @@ def test_language_toggle_gate_with_display():
             root.geometry("900x860")
             app = ts.SettingsApp(root, first_run=False)
             root.update()
-            check(app.lang == "en", f"the app should load English (D-015), got {app.lang}")
+            check(app.lang == "en",
+                  f"the app should load English (no stored choice and, off Windows, "
+                  f"no German display language, D-033), got {app.lang}")
             # #326, D-026: the window makes no statements about file health -- the
             # pre-open corruption strip is gone entirely, not hidden. Same fixture,
             # inverted assertion: the app opens over a corrupt file carrying no strip
@@ -1412,6 +1428,115 @@ def test_language_toggle_gate_with_display():
             pass
 
 
+def test_default_language_with_display():
+    # Only runs where a display exists (Xvfb on a CI/dev box); the normal WSL case skips
+    # cleanly. The display-language default (D-033) through the REAL window: with no
+    # stored ui.language the window opens in whatever settings_strings'
+    # default_ui_language() answers, a stored choice wins in both directions, and
+    # opening writes nothing. Off Windows the real probe always answers English, so
+    # every scene replaces it -- each scene builds its own window, and the scenes are
+    # each other's counter-probe: the same files open German with the probe on "de"
+    # and English with it on "en". test_settings_io.py pins the __init__ call site
+    # statically for checkouts without a display.
+    try:
+        import tkinter as tk
+    except Exception:
+        print("  (skipped default-language check: tkinter unavailable)")
+        return
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        print("  (skipped default-language check: no display)")
+        return
+    try:
+        import settings_strings as sstr
+        import thoughtborne_settings as ts
+    except Exception as e:
+        print(f"  (skipped default-language check: cannot import the app: {e})")
+        try:
+            root.destroy()
+        except Exception:
+            pass
+        return
+
+    _showerror = ts.messagebox.showerror
+    real_default = sstr.default_ui_language
+    # (name, probe answer, personal_settings.json content or None, first_run, want)
+    scenes = (
+        ("wizard-fresh-de", "de", None, True, "de"),
+        ("wizard-fresh-en", "en", None, True, "en"),
+        ("dialog-no-ui-de", "de", {"vocabulary": {"terms": ["Grüße"]}}, False, "de"),
+        ("dialog-no-ui-en", "en", {"vocabulary": {"terms": ["Grüße"]}}, False, "en"),
+        ("stored-en-wins", "de", {"ui": {"language": "en"}}, False, "en"),
+        ("stored-de-wins", "en", {"ui": {"language": "de"}}, False, "de"),
+        ("invalid-falls-de", "de", {"ui": {"language": "fr"}}, False, "de"),
+    )
+    try:
+        ts.messagebox.showerror = lambda *a, **k: None
+        for name, probe, content, first_run, want in scenes:
+            if root is None:
+                root = tk.Tk()
+            with _app_sandbox() as tmp:
+                ps = tmp / "personal_settings.json"
+                before = None
+                if content is not None:
+                    ps.write_text(json.dumps(content, indent=2, ensure_ascii=False)
+                                  + "\n", encoding="utf-8")
+                    before = ps.read_bytes()
+                sstr.default_ui_language = lambda probe=probe: probe
+                try:
+                    root.geometry("900x860")
+                    app = ts.SettingsApp(root, first_run=first_run)
+                    root.update()
+                    title_key = "app.title.firstrun" if first_run else "app.title.settings"
+                    tabs = [str(app.notebook.tab(i, "text"))
+                            for i in range(len(app.notebook.tabs()))]
+                    check(app.lang == want and app.lang_var.get() == want,
+                          f"default-language {name}: the window opened in "
+                          f"{app.lang!r} (toggle on {app.lang_var.get()!r}), "
+                          f"expected {want!r} (D-033)")
+                    check(root.title() == sstr.t(title_key, want),
+                          f"default-language {name}: window title {root.title()!r}, "
+                          f"expected the {want} {title_key}")
+                    check(tabs == [sstr.t(k, want) for k in ts._TAB_KEYS],
+                          f"default-language {name}: the tab strip does not read "
+                          f"{want}: {tabs}")
+                    left = sorted(p.name for p in tmp.iterdir()
+                                  if p.name != "thoughtborne.log")
+                    if content is None:
+                        check(left == [],
+                              f"default-language {name}: opening the window wrote "
+                              f"{left} -- opening writes nothing (D-014)")
+                    else:
+                        check(left == ["personal_settings.json"]
+                              and ps.read_bytes() == before,
+                              f"default-language {name}: opening the window changed "
+                              f"the folder or the file ({left}) -- opening writes "
+                              "nothing (D-014)")
+                finally:
+                    sstr.default_ui_language = real_default
+                    try:
+                        root.destroy()
+                    except Exception:
+                        pass
+                    root = None
+        # The scenes only measure something while the two languages really differ
+        # on the surfaces compared above.
+        check([sstr.t(k, "de") for k in ts._TAB_KEYS]
+              != [sstr.t(k, "en") for k in ts._TAB_KEYS]
+              and sstr.t("app.title.firstrun", "de") != sstr.t("app.title.firstrun", "en"),
+              "default-language: the DE and EN tab strip / title are identical -- the "
+              "scenes above could not tell the two languages apart")
+    finally:
+        sstr.default_ui_language = real_default
+        ts.messagebox.showerror = _showerror
+        if root is not None:
+            try:
+                root.destroy()
+            except Exception:
+                pass
+
+
 def test_reset_with_display():
     # Only runs where a display exists (Xvfb on a CI/dev box); the normal WSL case skips
     # cleanly. The #282 reset through the REAL app -- since #263 over the D-026 backup
@@ -1420,10 +1545,12 @@ def test_reset_with_display():
     # is meant for, that the confirmation is really the gate in front of it, and that
     # over a file the reset cannot carry the second body promises the backup that
     # really appears. The fixture is deliberately ASYMMETRIC (the #312 cross-read): it
-    # opens the window in German with push-to-talk ON, so the two forced literals
-    # ("en", False) differ observably from any derivation from the form -- and the lane
-    # proves its own sensitivity per run by driving each derivation as a mutation
-    # (red), then taking it back (green), the test_undefined_names #269 idiom.
+    # opens the window in German with push-to-talk ON, so the two forced values (the
+    # probe's language, False) differ observably from any derivation from the form --
+    # and the lane proves its own sensitivity per run by driving each derivation as a
+    # mutation (red), then taking it back (green), the test_undefined_names #269 idiom.
+    # Off Windows the probe answers English, so a mirror scene sets it to German to
+    # tell the D-033 call from a leftover "en" literal.
     #
     # WRITES, like the #239 lane above, so config.SCRIPT_DIR is patched to a tempdir
     # BEFORE the app is built and restored in finally; otherwise this check would reset
@@ -1521,7 +1648,7 @@ def test_reset_with_display():
                   f"{shown[-1:]!r}")
 
             # Confirming over the healthy asymmetric file: the four managed facts
-            # land as the FORCED literals, the hand-written content and the .env
+            # land as the FORCED values, the hand-written content and the .env
             # do not move, NO backup appears (a reset over valid values is
             # instruction, not loss -- D-026), and the restart handshake fires
             # (stubbed -- unstubbed it writes a real restart signal, shells out
@@ -1531,9 +1658,11 @@ def test_reset_with_display():
             ts.messagebox.askyesno = lambda title, msg, **k: (shown.append(msg), True)[1]
             app._restart_and_relaunch = lambda: calls.append(True)
 
-            def problems():
+            def problems(want_lang="en"):
                 """Reseed the asymmetric fixture, run one confirmed reset, and
-                list everything wrong with the outcome ([] == all green)."""
+                list everything wrong with the outcome ([] == all green).
+                `want_lang` is what the display-language probe answers: the
+                language a fresh install would show (D-033)."""
                 ps.write_text(asym, encoding="utf-8")
                 for b in tmp.glob("personal_settings.backup-*.json"):
                     b.unlink()
@@ -1548,8 +1677,9 @@ def test_reset_with_display():
                     probs.append(f"hotkeys not shipped: {data.get('hotkeys')}")
                 if "api" in data.get("defaults", {}):
                     probs.append(f"the pin survived: {data.get('defaults')}")
-                if data.get("ui", {}).get("language") != "en":
-                    probs.append(f"ui.language not forced to 'en': {data.get('ui')}")
+                if data.get("ui", {}).get("language") != want_lang:
+                    probs.append(f"ui.language is not the display-language default "
+                                 f"{want_lang!r}: {data.get('ui')}")
                 if data.get("push_to_talk", {}).get("enabled") is not False:
                     probs.append(f"push_to_talk not forced off: "
                                  f"{data.get('push_to_talk')}")
@@ -1575,7 +1705,7 @@ def test_reset_with_display():
             real_save = sio_mod.save_personal_settings
 
             def derive_lang(path, **kw):
-                kw["ui_language"] = app.lang            # the derivation D-015 forbids
+                kw["ui_language"] = app.lang     # the derivation D-020 / D-033 forbid
                 return real_save(path, **kw)
 
             sio_mod.save_personal_settings = derive_lang
@@ -1585,7 +1715,37 @@ def test_reset_with_display():
                 sio_mod.save_personal_settings = real_save
             check(mutated != [],
                   "the reset lane cannot see a derived window language -- the "
-                  "fixture no longer separates the forced 'en' from app.lang (#312)")
+                  "fixture no longer separates the display-language default from "
+                  "app.lang (#312)")
+
+            # The mirror scene (D-033): the probe answers German, the window shows
+            # English. Off Windows the real probe answers English, so a leftover
+            # "en" literal in the reset would pass every scene above; here the
+            # right write is "de", and both a forced "en" and app.lang are wrong.
+            real_default = sstr.default_ui_language
+            sstr.default_ui_language = lambda: "de"
+            app.lang = "en"
+            try:
+                mirror = problems("de")
+                check(mirror == [],
+                      f"with a German display language the reset did not write "
+                      f"'de' (D-033, D-020 addendum): {mirror}")
+
+                def forced_en(path, **kw):
+                    kw["ui_language"] = "en"     # the D-015-era literal
+                    return real_save(path, **kw)
+
+                sio_mod.save_personal_settings = forced_en
+                try:
+                    mutated = problems("de")
+                finally:
+                    sio_mod.save_personal_settings = real_save
+                check(mutated != [],
+                      "the reset lane cannot see a forced 'en' -- with the probe "
+                      "answering German a leftover literal must turn it red")
+            finally:
+                sstr.default_ui_language = real_default
+                app.lang = "de"
 
             def derive_ptt(path, **kw):
                 kw["ptt_enabled"] = (app.ptt_var.get() == "on")
@@ -3085,6 +3245,7 @@ def main():
     test_maximize_restore_with_display()
     test_verdict_wrap_with_display()
     test_language_toggle_gate_with_display()
+    test_default_language_with_display()
     test_reset_with_display()
     test_save_readfail_with_display()
     test_env_delete_with_display()
@@ -3109,8 +3270,11 @@ def main():
           "wrap-deferral invariant, the #281 six-tab layout with its version line and "
           "strip width, the #299 empty-text sweep over both modes and "
           "languages, the #216 maximize->restore content-vanish guard, the #231 "
-          "verdict-line wrap, the #239 language-toggle gate, the #282 reset control "
-          "through the D-026 backup lane (asymmetric fixture, mutation-measured), "
+          "verdict-line wrap, the #239 language-toggle gate, the D-033 "
+          "display-language default on open (both probe answers, a stored choice "
+          "winning both ways, nothing written), the #282 reset control "
+          "through the D-026 backup lane (asymmetric fixture, mutation-measured, "
+          "the language following the probe), "
           "the save lane's D-026 backup-and-rewrite with the .env abort kept and "
           "the mid-session-corruption scene (#263), the #328 WYSIWYG key deletion "
           "from the untouched save to the last key cleared, the #335 capture arm wait "

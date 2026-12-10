@@ -649,12 +649,14 @@ def _owned_losses(found: dict) -> list:
     return losses
 
 
-def _normalized_signals(found, default_api, ui_language, ptt_enabled):
+def _normalized_signals(found, default_api, ui_language, ptt_enabled,
+                        ui_language_default="en"):
     """D-026's normalize-on-save, expressed entirely through the existing
     three-valued signal contracts so the merge needs no change: wherever the
     found value is one the owned surface cannot carry AND the caller passed the
     leave-as-found None, the signal becomes the shown default -- the value the
-    readers effectively produce for the broken entry (no pin / OFF / English),
+    readers effectively produce for the broken entry (no pin / OFF /
+    `ui_language_default`, the window's display-language default, D-033),
     which is what the window displayed for it. An actively moved control
     (signal != None) replaces the value anyway; the loss is recorded either way
     (`_owned_losses` is signal-independent), so the backup keeps the trace.
@@ -669,7 +671,7 @@ def _normalized_signals(found, default_api, ui_language, ptt_enabled):
     if ui_language is None and ui is not None and (
             not isinstance(ui, dict)
             or ("language" in ui and ui["language"] not in ("de", "en"))):
-        ui_language = "en"
+        ui_language = ui_language_default
     ptt = found.get("push_to_talk")
     if ptt_enabled is None and ptt is not None and (
             not isinstance(ptt, dict)
@@ -707,7 +709,7 @@ def _backup_aside(path):
 
 def save_personal_settings(path, *, hotkeys_effective, default_api,
                            example_path=None, ui_language=None,
-                           ptt_enabled=None) -> tuple:
+                           ptt_enabled=None, ui_language_default="en") -> tuple:
     """The D-026 write lane for the two deliberate actions, Save and Reset:
     backup before loss, no backup -> no overwrite. Returns (backup, losses):
     `backup` is the Path the found file was renamed to (None when no backup was
@@ -725,7 +727,9 @@ def save_personal_settings(path, *, hotkeys_effective, default_api,
          otherwise `_owned_losses` lists what this save cannot carry, and
          `_normalized_signals` converts leave-as-found Nones over invalid owned
          entries into the shown defaults -- safe now because the backup keeps
-         the trace.
+         the trace. For the language that default is `ui_language_default`:
+         the window passes its display-language default (D-033), so this
+         module never asks Windows itself.
       3. The result is composed IN MEMORY, then -- only when there are losses --
          the found file is renamed aside (`_backup_aside`); a failed rename
          propagates: no backup, no overwrite, save aborted.
@@ -748,7 +752,7 @@ def save_personal_settings(path, *, hotkeys_effective, default_api,
     else:
         losses = _owned_losses(found)
         default_api, ui_language, ptt_enabled = _normalized_signals(
-            found, default_api, ui_language, ptt_enabled)
+            found, default_api, ui_language, ptt_enabled, ui_language_default)
     data = _merge_personal_settings(found, hotkeys_effective=hotkeys_effective,
                                     default_api=default_api,
                                     example_path=example_path,

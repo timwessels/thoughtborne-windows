@@ -413,8 +413,10 @@ class SettingsApp:
         ui = personal.get("ui")
         lang = ui.get("language") if isinstance(ui, dict) else None
         if lang not in ("de", "en"):
-            lang = "en"   # English default (D-015): the app itself speaks English;
-        self.lang = lang  # German stays one header-toggle away and self-persists
+            # No stored choice: German on a German Windows display language, else
+            # English (D-033). Read-only -- opening the window writes nothing (D-014).
+            lang = strings.default_ui_language()
+        self.lang = lang
 
         # Title the window as early as possible (#196, D-009): the focus-existing
         # remedy matches on this exact title, and _build_ui below can take a moment
@@ -728,8 +730,9 @@ class SettingsApp:
         # render the frame layout and silently drop the text (#155).
         lang_frame = ttk.Frame(header, style="Header.TFrame")
         lang_frame.pack(side="right", anchor="ne")
-        # The two radio labels name themselves and never translate. English
-        # leads because it is the default language (D-015).
+        # The two radio labels name themselves and never translate. A fixed
+        # order, not a preselection: the default language follows the display
+        # language (D-033), the order does not.
         ttk.Radiobutton(lang_frame, text=strings.t("lang.en", "en"), value="en",
                         variable=self.lang_var, command=self._on_lang).pack(side="left")
         ttk.Radiobutton(lang_frame, text=strings.t("lang.de", "de"), value="de",
@@ -2056,8 +2059,10 @@ class SettingsApp:
                 example_path=config.SCRIPT_DIR / "personal_settings.example.json",
                 # language self-persists on toggle (D-014); the save never writes it --
                 # ui_language=None leaves a healthy file's ui block exactly as found
-                # (an invalid one the lane normalizes to the shown English, D-026).
+                # (an invalid one the lane normalizes to the shown default, D-026,
+                # which is the display-language default, D-033).
                 ui_language=None,
+                ui_language_default=strings.default_ui_language(),
                 ptt_enabled=ptt_signal)
         except Exception as e:
             # A write failure: the pre-flight above already caught the unreadable
@@ -2147,10 +2152,11 @@ class SettingsApp:
                 # then decides, untouched).
                 default_api=settings_io.REMOVE_API_PIN,
                 example_path=config.SCRIPT_DIR / "personal_settings.example.json",
-                # English is the shipped display language (D-015) -- the same literal
-                # __init__ falls back to. Written rather than removed: there is no
-                # removal sentinel for the ui block, and behaviour is what matters.
-                ui_language="en",
+                # The language a fresh install on this machine shows (D-033, D-020
+                # addendum) -- the same call __init__ falls back to, never the
+                # window's current self.lang. Written rather than removed: there is
+                # no removal sentinel for the ui block, and behaviour is what matters.
+                ui_language=strings.default_ui_language(),
                 # Only `enabled` is touched, so a hand-tuned trigger, insert path and
                 # the three timings survive (D-002 addendum, #233).
                 ptt_enabled=False)

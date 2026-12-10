@@ -52,8 +52,9 @@ What is covered:
     failed rename aborts the save with the target untouched; a vanished target
     saves on without a backup; a failed write after a successful backup rolls the
     backup back and re-raises. Invalid owned entries with a leave-as-found signal
-    are normalized to the shown defaults (no pin / OFF / "en"), siblings and
-    _comments preserved. The controls weigh as much: a healthy file, a
+    are normalized to the shown defaults (no pin / OFF / the caller's
+    ui_language_default, "en" when none is passed and "de" when the window hands
+    it in, D-033), siblings and _comments preserved. The controls weigh as much: a healthy file, a
     default-equal hotkey entry, a deliberately dropped pin, a BOM, the D-024
     list collapse and a hand-edited D-029 toggle pair create NO backup (the pair
     survives the save rather than being deleted by it, #336), and the silent
@@ -160,14 +161,27 @@ What is covered:
     (a missing translation fails here, not silently at runtime), every value is a
     non-empty string, the t() lang -> EN -> key-itself fallback chain, the
     engine.desc.* EN wording tracks config.API_DISPLAY, and the retired
-    detect_ui_language() stays gone (D-015: English default, no system-language
-    detection) alongside the retired hotkeys.more_suffix (D-024: one combo per
+    hotkeys.more_suffix (D-024: one combo per
     action, so no "(+n more)" to show) and the five retired file-health keys
     (#326, D-026: the window says nothing about the file behind it). A broken table
     must REPORT, not raise (#313): the placeholder loop walks only the shared keys,
     the format pins and the t() probes name a retired key as a failure of their own,
     and a per-run proof plants both gap shapes in memory to hold check_i18n to
     returning with the message recorded.
+  - the display-language default (check_default_ui_language, D-033): the pure
+    language_for_langid mapping as a LANGID table (the five German countries ->
+    "de", also with bits set above the 0x3FF mask; other languages, the
+    custom-locale 0x1000 and 0x0107 -- German under a too-narrow 0xFF mask --
+    -> "en"); the chain through default_ui_language with only
+    the raw Windows probe replaced (German, English, a raising probe -> "en");
+    the unreplaced call answering "en" off Windows with LC_ALL / LC_MESSAGES /
+    LANG / LANGUAGE set to German for its duration; and, as a property rather
+    than a case, no environ / getenv / locale name anywhere in settings_strings.py,
+    so the old environment fallback cannot return. Plus the two call sites the
+    display lane in test_settings_visibility.py covers only where a display
+    exists, pinned statically for checkouts without one: SettingsApp.__init__
+    calls default_ui_language exactly once, and _save hands
+    ui_language_default=<default_ui_language()> while ui_language stays None.
   - the README anchors behind the settings links (#316): every url.* value that opens
     a README twin at a #anchor is held to a heading that really stands in that twin,
     since GitHub derives the anchor from the heading text -- a renamed or translated
@@ -196,8 +210,10 @@ What is covered:
     without the example's placeholder vocabulary), twice in a row (idempotent
     bytes, no backup either time), and with a .env beside it that
     must not move. Plus the part of the call site the display lane in
-    test_settings_visibility.py cannot see, statically: the two shipped values written
-    as literals (its fixture cannot tell a forced one from a derived one), the
+    test_settings_visibility.py cannot see, or sees only where a display exists,
+    statically: push-to-talk written as the literal False and the language as a
+    bare default_ui_language() call (D-033, D-020 addendum) -- neither a leftover
+    "en" literal nor a derivation from the window --, the
     backup lane called and the raw writer unreachable, no
     write_env, no engine-memory write, no window destroy, the confirmation's warning
     icon and preselected answer, and the restart as the tail.
@@ -1233,6 +1249,36 @@ def check_backup_lane(tmp):
          lambda data: check(data.get("ui", {}).get("language") == "en",
                             f"bl7_uijunk: the non-dict ui block was not replaced "
                             f"by the shown English: {data}"))
+    # The same two shapes with the window's display-language default handed in
+    # (D-033): the normalization lands on what the window showed, not on a literal.
+    norm("bl7_lang_de", {"ui": {"_comment": "keep", "language": "fr"}},
+         "ui.language",
+         lambda data: check(
+             data.get("ui", {}).get("language") == "de"
+             and data.get("ui", {}).get("_comment") == "keep",
+             f"bl7_lang_de: the unknown language was not normalized to the "
+             f"passed display-language default 'de': {data}"),
+         ui_language_default="de")
+    norm("bl7_uijunk_de", {"ui": ["x"]}, "not a JSON object",
+         lambda data: check(data.get("ui", {}).get("language") == "de",
+                            f"bl7_uijunk_de: the non-dict ui block was not "
+                            f"replaced by the passed default 'de': {data}"),
+         ui_language_default="de")
+    # Their control: a stored, valid choice is no loss, so the default handed in
+    # does not touch it -- the stored "en" survives a save on a German machine.
+    kd = tmp / "bl7_lang_kept"
+    kd.mkdir()
+    kps = kd / "personal_settings.json"
+    kraw = (json.dumps({"ui": {"language": "en"}}, indent=2) + "\n").encode("utf-8")
+    kps.write_bytes(kraw)
+    kbak, klosses = sio.save_personal_settings(
+        kps, hotkeys_effective=sio.preset_ctrl_alt(), default_api=None,
+        example_path=EXAMPLE_PS, ui_language_default="de")
+    kdata, _ = sio.read_personal_settings(kps)
+    check(kbak is None and not klosses
+          and kdata.get("ui", {}).get("language") == "en",
+          f"bl7_lang_kept: a stored 'en' did not survive a save with the default "
+          f"'de' handed in (backup={kbak}, losses={klosses}): {kdata.get('ui')}")
     norm("bl7_pttjunk", {"push_to_talk": 5}, "not a JSON object",
          lambda data: check(data.get("push_to_talk", {}).get("enabled") is False,
                             f"bl7_pttjunk: the non-dict push_to_talk block was "
@@ -2368,15 +2414,9 @@ def check_i18n():
               f"i18n: hotkeys.ptt.fine ({lang}) must name the push_to_talk block verbatim, "
               "since that block is where the trigger key and the timings stay hand-edited")
 
-    # D-015: the settings app defaults to English; the system-language detection is
-    # retired on purpose. Guard the removal so it cannot quietly come back and flip
-    # the default on German Windows again.
-    check(not hasattr(sstr, "detect_ui_language"),
-          "detect_ui_language() is retired (D-015) and must not return")
-
     # D-024: one action binds one combo, so the hotkey rows have no second binding
-    # to hint at and the "(+n more)" suffix went with the list shape. Same kind of
-    # guard as the one above -- a returning key means a returning multi-combo display.
+    # to hint at and the "(+n more)" suffix went with the list shape. A returning
+    # key means a returning multi-combo display.
     check("hotkeys.more_suffix" not in sstr._EN and "hotkeys.more_suffix" not in sstr._DE,
           "hotkeys.more_suffix is back -- D-024 retired the multi-combo display (#318)")
 
@@ -2913,7 +2953,7 @@ def check_engine_save_signal():
                           "engine id")
 
     # The three helpers D-028 retired, guarded the way check_i18n guards the retired
-    # detect_ui_language. A returning name means a returning behaviour: the window
+    # hotkeys.more_suffix. A returning name means a returning behaviour: the window
     # judging engines by keys (#201, with the stored-.env fallback behind #332's
     # original report), moving the selection on a mode flip (#207), or preselecting an
     # engine from a key that is not saved yet (#178).
@@ -3094,8 +3134,10 @@ def check_reset_defaults(tmp):
     file moves -- and the second half is the one a user notices."""
     # Exactly the call _reset_to_defaults makes (test_settings_visibility's
     # test_reset_with_display drives the real button and asserts the file it leaves
-    # behind): the shipped hotkeys, no pin, English, push-to-talk off -- through
-    # the D-026 backup lane, like every deliberate write since #263.
+    # behind): the shipped hotkeys, no pin, a language, push-to-talk off -- through
+    # the D-026 backup lane, like every deliberate write since #263. The language
+    # is the display-language default the reset computes (D-033); here it is simply
+    # handed in as "en", and the checks below hold that the value handed in lands.
     RESET = dict(hotkeys_effective=config.DEFAULT_HOTKEYS,
                  default_api=sio.REMOVE_API_PIN, example_path=EXAMPLE_PS,
                  ui_language="en", ptt_enabled=False)
@@ -3144,7 +3186,7 @@ def check_reset_defaults(tmp):
           f"reset-dirty: dropping the pin cost the defaults block's _comment: "
           f"{data.get('defaults')}")
     check(data.get("ui", {}).get("language") == "en",
-          f"reset-dirty: the window language is not back at the D-015 default: "
+          f"reset-dirty: the window language is not the value the reset handed in: "
           f"{data.get('ui')}")
     check(data.get("ui", {}).get("_comment") == dirty["ui"]["_comment"],
           f"reset-dirty: the ui block's _comment was lost: {data.get('ui')}")
@@ -3255,11 +3297,12 @@ def check_reset_wiring():
     must be UNREACHABLE rather than merely unused, the two confirmation keywords its
     askyesno stub throws away with its **k, the restart's POSITION, which the stub
     registers wherever it stands, and the absence of a window destroy in the one abort
-    branch no lane provokes -- plus the two shipped values, which stand here for a
-    different reason: since #263 the lane's fixture opens German with push-to-talk on
-    and drives both derivations red itself (re-measured, #312), but only where a
-    display exists; without one the lane skips, and on such a checkout these pins are
-    the only net for a D-015 regression."""
+    branch no lane provokes -- plus the two forced values, which stand here for a
+    different reason: the lane's fixture opens German with push-to-talk on and drives
+    both derivations red itself (#263, #312), and it drives a leftover "en" literal
+    red with the probe answering German (D-033), but only where a display exists (CI
+    has one through run_tests.py's xvfb-run); on a checkout without one the lane
+    skips, and these pins are what still holds the reset there."""
     for key in ("dlg.reset.body", "dlg.reset.body_corrupt"):
         check(key in sstr._EN and key in sstr._DE,
               f"reset-wiring: {key} is missing a string in EN or DE")
@@ -3281,14 +3324,18 @@ def check_reset_wiring():
                         "reset was renamed and this guard no longer guards anything")
         return
 
-    # The two shipped values are written as LITERALS, not derived from the form. The
-    # display lane sees a derivation now: since #263 its fixture opens German with
-    # push-to-talk on and drives `self.lang` / `self.ptt_var.get()` red as per-run
-    # mutations (re-measured, #312). But that lane needs a display -- without one it
-    # skips (run_tests.py re-execs under xvfb-run only where one exists), and on such
-    # a checkout these two pins are the only net against a derived write: a user
-    # resetting out of the German window would keep German (D-015) and one with
-    # push-to-talk on would keep it on. hotkeys_effective and default_api need no
+    # The two forced values are never derived from the form: push-to-talk is the
+    # LITERAL False, the language a bare default_ui_language() call -- the language a
+    # fresh install on this machine shows (D-033, D-020 addendum). The display lane
+    # sees a derivation and a leftover "en": its fixture opens German with push-to-talk
+    # on and drives `self.lang` / `self.ptt_var.get()` red as per-run mutations (#263,
+    # #312), and a forced "en" red with the probe answering German. But that lane needs
+    # a display -- without one it skips (run_tests.py re-execs under xvfb-run only
+    # where one exists), and on such a checkout these two pins are the net against a
+    # wrong write: a German-Windows user resetting would be pinned to English by a
+    # leftover literal, one resetting out of the German window on an English Windows
+    # would keep German, and one with push-to-talk on would keep it on.
+    # hotkeys_effective and default_api need no
     # literal here: the lane's fixture differs from the shipped value for both, so
     # deriving either turns it red where a display exists -- beyond that they share
     # the display gate with everything else the lane carries (#309's trade).
@@ -3302,12 +3349,17 @@ def check_reset_wiring():
           "nothing else, or a corrupt file is discarded without a backup")
     if len(writes) == 1:
         kw = {k.arg: k.value for k in writes[0].keywords}
-        for name, want in (("ui_language", "en"), ("ptt_enabled", False)):
-            node = kw.get(name)
-            check(isinstance(node, ast.Constant) and type(node.value) is type(want)
-                  and node.value == want,
-                  f"reset-wiring: {name}= is not the literal {want!r} -- the shipped "
-                  "state is written unconditionally, never diffed (D-015/D-002)")
+        node = kw.get("ptt_enabled")
+        check(isinstance(node, ast.Constant) and node.value is False,
+              "reset-wiring: ptt_enabled= is not the literal False -- the shipped "
+              "state is written unconditionally, never diffed (D-002)")
+        node = kw.get("ui_language")
+        check(_is_default_language_call(node),
+              f"reset-wiring: ui_language="
+              f"{ast.unparse(node) if node is not None else '<missing>'} is not a "
+              "bare default_ui_language() call -- the reset writes the language a "
+              "fresh install on this machine shows, neither a fixed literal nor the "
+              "window's current language (D-033, D-020 addendum)")
     # Both writers below are checked for UNREACHABILITY, which is why a lane that
     # watches the files cannot stand in: in the reset scenario the key fields are empty
     # and the engine memory is not read back, so an added write moves no bytes there.
@@ -3539,6 +3591,133 @@ def _self_assigns(method):
                     and t.value.id == "self"):
                 names.add(t.attr)
     return names
+
+
+def _is_default_language_call(node):
+    """True for a bare `<module>.default_ui_language()` call: no arguments, so
+    nothing from the window (self.lang, the toggle) can reach it."""
+    return (isinstance(node, ast.Call) and not node.args and not node.keywords
+            and getattr(node.func, "attr", None) == "default_ui_language")
+
+
+_LOCALE_ENV_VARS = ("LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE")
+
+
+def check_default_ui_language():
+    """The display-language default (D-033): German on a German Windows display
+    language, English otherwise, and English as a constant off Windows or when the
+    probe fails -- never read from the locale environment, which would flip the
+    off-Windows ladder on a developer machine with LANG=de_DE."""
+    L = sstr.language_for_langid
+    # de-DE, de-CH, de-AT, de-LU, de-LI share the primary language 0x07; bits above
+    # the 0x3FF mask are ignored.
+    for langid in (0x0407, 0x0807, 0x0C07, 0x1007, 0x1407, 0xFFFF0407):
+        check(L(langid) == "de",
+              f"default-lang: language_for_langid({langid:#x}) = {L(langid)!r}, "
+              "expected 'de' -- every German display language counts")
+    # en-US, en-GB, fr-FR, nl-NL, neutral, 0x1000 (custom locale: no number), and
+    # 0x0107, whose primary language 0x107 is not German -- a mask narrower than
+    # 0x3FF (0xFF) would read it as 0x07.
+    for langid in (0x0409, 0x0809, 0x040C, 0x0413, 0x0000, 0x1000, 0x0107):
+        check(L(langid) == "en",
+              f"default-lang: language_for_langid({langid:#x}) = {L(langid)!r}, "
+              "expected 'en'")
+
+    # The chain, with only the raw probe replaced: what it reports is what the
+    # window gets, and a probe that raises costs nothing but English.
+    def raising():
+        raise OSError("probe failed")
+    real = sstr._windows_ui_langid
+    try:
+        for name, probe, want in (("German", lambda: 0x0807, "de"),
+                                  ("English", lambda: 0x0409, "en"),
+                                  ("raising", raising, "en")):
+            sstr._windows_ui_langid = probe
+            try:
+                got = sstr.default_ui_language()
+            except Exception as e:     # an escaping probe error is a failure itself
+                got = f"<raised {type(e).__name__}>"
+            check(got == want,
+                  f"default-lang: with a {name} probe default_ui_language() "
+                  f"answered {got!r}, expected {want!r}")
+    finally:
+        sstr._windows_ui_langid = real
+
+    # Unreplaced, off Windows: English, even with the whole locale environment
+    # saying German for the duration of the call.
+    if os.name != "nt":
+        saved = {v: os.environ.get(v) for v in _LOCALE_ENV_VARS}
+        try:
+            for v in _LOCALE_ENV_VARS:
+                os.environ[v] = "de_DE.UTF-8"
+            got = sstr.default_ui_language()
+        finally:
+            for v, old in saved.items():
+                if old is None:
+                    os.environ.pop(v, None)
+                else:
+                    os.environ[v] = old
+        check(got == "en",
+              f"default-lang: off Windows with a German locale environment "
+              f"default_ui_language() answered {got!r} -- off Windows the answer is "
+              "English as a constant (D-033)")
+    else:
+        print("  (skipped default-lang off-Windows constant: running on Windows, "
+              "where the real display language answers)")
+
+    # The environment fallback as a property, not a case: no name that reads the
+    # locale environment appears anywhere in settings_strings.py.
+    src = Path(sstr.__file__).read_text(encoding="utf-8")
+    banned = {"environ", "getenv", "locale", "getlocale", "getdefaultlocale",
+              "setlocale"}
+    seen = set()
+    for n in ast.walk(ast.parse(src)):
+        if isinstance(n, ast.Name) and n.id in banned:
+            seen.add(n.id)
+        elif isinstance(n, ast.Attribute) and n.attr in banned:
+            seen.add(n.attr)
+        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+            names = [a.name for a in n.names] + [getattr(n, "module", None) or ""]
+            seen |= {p for nm in names for p in nm.split(".") if p in banned}
+    check(not seen,
+          f"default-lang: settings_strings.py reads the locale environment "
+          f"({', '.join(sorted(seen))}) -- the display-language default asks Windows "
+          "only, and off Windows answers English as a constant (D-033)")
+
+    # The two call sites in the window, statically. The display lane in
+    # test_settings_visibility.py drives both against the real window where a
+    # display exists; these pins hold them on a checkout without one.
+    methods = _settings_app_methods("default-lang")
+    if not methods:
+        return
+    init = methods.get("__init__")
+    calls = _calls_to(init, "default_ui_language") if init is not None else []
+    check(len(calls) == 1 and _is_default_language_call(calls[0]),
+          f"default-lang: SettingsApp.__init__ makes {len(calls)} bare "
+          "default_ui_language() calls, expected exactly one -- the fallback for a "
+          "missing ui.language is the display-language default (D-033)")
+    save = methods.get("_save")
+    if save is None:
+        failures.append("default-lang: SettingsApp._save not found -- the save path "
+                        "was renamed and this guard no longer guards anything")
+        return
+    writes = _calls_to(save, "save_personal_settings")
+    if len(writes) != 1:
+        failures.append(f"default-lang: expected exactly one save_personal_settings "
+                        f"call in _save, found {len(writes)}")
+        return
+    kw = {k.arg: k.value for k in writes[0].keywords if k.arg}
+    node = kw.get("ui_language")
+    check(isinstance(node, ast.Constant) and node.value is None,
+          "default-lang: _save passes ui_language="
+          f"{ast.unparse(node) if node is not None else '<missing>'} instead of None "
+          "-- the save never writes the language, it self-persists on toggle (D-014)")
+    node = kw.get("ui_language_default")
+    check(_is_default_language_call(node),
+          "default-lang: _save passes ui_language_default="
+          f"{ast.unparse(node) if node is not None else '<missing>'}, not a bare "
+          "default_ui_language() call -- an invalid ui block would then normalize "
+          "to settings_io's 'en' instead of the language the window showed (D-033)")
 
 
 def check_ptt_wiring():
@@ -3967,6 +4146,7 @@ def main():
     check_string_keys()
     check_i18n()
     check_i18n_gap_proof()
+    check_default_ui_language()
     check_readme_anchors()
     check_env_save_updates()
     check_engine_save_signal()
