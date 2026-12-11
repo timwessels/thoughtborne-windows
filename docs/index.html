@@ -60,7 +60,7 @@
 </script>
 <!-- ?v= is a cache-buster: bump it whenever style.css changes shape, so a
      stale cached sheet can never style the new markup (site-v4 idea). -->
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 <noscript><style>.ip-tabs { display: none; } .ip-panel[hidden] { display: block; }</style></noscript>
 </head>
 <body>
@@ -82,14 +82,15 @@
         </span>
       </div>
 
-      <!-- The app's terminal masthead, ported character-exact from console_ui.py
-           (LOGO_MARK_A5 + WM, gap 4). Spans are colour-only: mark glyph in the
-           console accent, wordmark in console off-white. Concatenated span text
-           is identical to the app's output — regenerate from console_ui.py
-           whenever the app masthead changes. line-height stays 1.0. -->
-      <pre class="term-logo" aria-hidden="true"><span class="lg-mark"> ▄███▄ </span><span class="lg-word">    ▀█▀ █ █ █▀█ █ █ █▀▀ █ █ ▀█▀ █▀▄ █▀█ █▀▄ █▀█ █▀▀</span>
-<span class="lg-mark">▄▀▀████</span><span class="lg-word">     █  █▀█ █ █ █ █ █ █ █▀█  █  █▀▄ █ █ █▀▄ █ █ █▀▀</span>
-<span class="lg-mark"> ▀█▄ ▀ </span><span class="lg-word">     ▀  ▀ ▀ ▀▀▀ ▀▀▀ ▀▀▀ ▀ ▀  ▀  ▀▀  ▀▀▀ ▀ ▀ ▀ ▀ ▀▀▀</span></pre>
+      <!-- The app's terminal masthead as pixels, generated from console_ui.py
+           by assets/logo/make_pixel_svg.py; rerun it when the masthead
+           changes, never hand-edit. Geometry on purpose: as live text in a
+           monospace face the art broke on phones, whose monospace face lacks
+           the block glyphs. -->
+      <svg class="term-logo" viewBox="0 0 348 30" width="348" height="30" shape-rendering="crispEdges" aria-hidden="true">
+        <path class="lg-mark" d="M12 0h18v5h-18zM6 5h30v5h-30zM6 10h36v5h-36zM0 15h6v5h-6zM18 15h24v5h-24zM6 20h12v5h-12zM30 20h6v5h-6zM12 25h12v5h-12z"/>
+        <path class="lg-word" d="M66 0h18v5h-18zM90 0h6v5h-6zM102 0h6v5h-6zM114 0h18v5h-18zM138 0h6v5h-6zM150 0h6v5h-6zM162 0h18v5h-18zM186 0h6v5h-6zM198 0h6v5h-6zM210 0h18v5h-18zM234 0h12v5h-12zM258 0h18v5h-18zM282 0h12v5h-12zM306 0h18v5h-18zM330 0h18v5h-18zM72 5h6v5h-6zM90 5h6v5h-6zM102 5h6v5h-6zM114 5h6v5h-6zM126 5h6v5h-6zM138 5h6v5h-6zM150 5h6v5h-6zM162 5h6v5h-6zM186 5h6v5h-6zM198 5h6v5h-6zM216 5h6v5h-6zM234 5h6v5h-6zM246 5h6v5h-6zM258 5h6v5h-6zM270 5h6v5h-6zM282 5h6v5h-6zM294 5h6v5h-6zM306 5h6v5h-6zM318 5h6v5h-6zM330 5h6v5h-6zM72 10h6v5h-6zM90 10h18v5h-18zM114 10h6v5h-6zM126 10h6v5h-6zM138 10h6v5h-6zM150 10h6v5h-6zM162 10h6v5h-6zM174 10h6v5h-6zM186 10h18v5h-18zM216 10h6v5h-6zM234 10h12v5h-12zM258 10h6v5h-6zM270 10h6v5h-6zM282 10h12v5h-12zM306 10h6v5h-6zM318 10h6v5h-6zM330 10h18v5h-18zM72 15h6v5h-6zM90 15h6v5h-6zM102 15h6v5h-6zM114 15h6v5h-6zM126 15h6v5h-6zM138 15h6v5h-6zM150 15h6v5h-6zM162 15h6v5h-6zM174 15h6v5h-6zM186 15h6v5h-6zM198 15h6v5h-6zM216 15h6v5h-6zM234 15h6v5h-6zM246 15h6v5h-6zM258 15h6v5h-6zM270 15h6v5h-6zM282 15h6v5h-6zM294 15h6v5h-6zM306 15h6v5h-6zM318 15h6v5h-6zM330 15h6v5h-6zM72 20h6v5h-6zM90 20h6v5h-6zM102 20h6v5h-6zM114 20h18v5h-18zM138 20h18v5h-18zM162 20h18v5h-18zM186 20h6v5h-6zM198 20h6v5h-6zM216 20h6v5h-6zM234 20h12v5h-12zM258 20h18v5h-18zM282 20h6v5h-6zM294 20h6v5h-6zM306 20h6v5h-6zM318 20h6v5h-6zM330 20h18v5h-18z"/>
+      </svg>
 
       <p class="term-status"><span>Open Source</span> <span>MIT</span> <span>Windows</span> <span>eigene API-Keys</span></p>
 

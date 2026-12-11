@@ -112,23 +112,19 @@ code {
 }
 .band-top { display: flex; justify-content: flex-end; align-items: center; gap: 0.6rem; }
 
-/* The app masthead as live text (console_ui.py: LOGO_MARK_A5 + WM, gap 4;
-   58 columns). line-height MUST stay 1.0 — half-block art breaks apart
-   otherwise. Two-tone: the mark glyph keeps the console accent, the wordmark
-   letters sit in console off-white. No glow, no motion. */
+/* The app masthead as an inline SVG (see the comment at the element). It
+   fills the band and stops at 34.8rem, the width its 58 columns take in a
+   16px console face. Two-tone: the mark keeps the console accent, the
+   wordmark sits in console off-white. No glow, no motion. An SVG keeps its
+   authored fills in forced-colors mode while the band behind it does not,
+   hence the system text colour there. */
 .term-logo {
-  font-family: ui-monospace, "Cascadia Mono", "Cascadia Code", Consolas, "DejaVu Sans Mono", monospace;
-  font-size: clamp(8px, 2.55vw, 16px);
-  line-height: 1;
-  letter-spacing: 0;
-  width: max-content; max-width: 100%;
+  width: 100%; max-width: 34.8rem; height: auto;
   margin: clamp(2.4rem, 5vw, 3.4rem) auto 0;
-  text-align: left;
-  overflow: hidden;
-  user-select: none;
 }
-.lg-mark { color: var(--accent); }
-.lg-word { color: var(--term-text); }
+.lg-mark { fill: var(--accent); }
+.lg-word { fill: var(--term-text); }
+@media (forced-colors: active) { .lg-mark, .lg-word { fill: CanvasText; } }
 
 .term-status {
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;

@@ -25,6 +25,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   adds that English comes out in very good quality too, says the free route is Whisper
   through Groq, and sets its two key phrases in bold.
 
+### Fixed
+
+- **The logo at the top of the website no longer falls apart on phones.** The masthead
+  there was live text: block characters in a monospace font. Phones take those
+  characters from a different font than the spaces between them, so the letters of
+  "THOUGHTBORNE" slid out of line and the word was cut off at the edge (seen on a
+  Samsung Galaxy S21 Ultra, in Firefox and in Chrome). The logo is now a drawing that no
+  font can reshape, and it scales with the screen instead of being clipped. One script,
+  `assets/logo/make_pixel_svg.py`, now writes every SVG form of the pixel logo (the
+  README header, the site hero, the favicon), and a new ladder driver,
+  `test_pixel_svg.py`, holds each of them to the console's masthead.
+
 ## [1.3.0] - 2026-11-25
 
 The recommended release — it supersedes 1.2.0.

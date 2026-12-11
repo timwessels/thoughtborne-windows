@@ -24,10 +24,11 @@ the taskbar, *Settings > Installed apps* and the settings window.
 | `thoughtborne-wordmark-dark.svg` | Wordmark for dark backgrounds |
 | `thoughtborne-wordmark-mono.svg` | Black wordmark, silent e in gray |
 | `thoughtborne-wordmark-mono-solid.svg` | Strictly one color (engraving, 1-bit contexts) |
-| `thoughtborne-pixel-lockup.svg` / `-dark.svg` | The console masthead's half-block lockup as crisp pixel rects (mark in the console accent, wordmark in navy / off-white), light/dark — README header since 2026-09; generated from `console_ui.LOGO_MARK_A5` + the wordmark art, keep in sync with `console_ui.py` and the site hero |
+| `thoughtborne-pixel-lockup.svg` / `-dark.svg` | The console masthead's half-block lockup as crisp pixel rects, light/dark — README header since 2026-09. The mark is the console accent on dark and its darker sibling on light, the wordmark off-white on dark and navy on light. Written by `make_pixel_svg.py`, never hand-edited |
 | `thoughtborne-lockup.svg` / `-dark.svg` | Mark + wordmark (Inter), light/dark — the former README header |
 | `thoughtborne.ico` | The Windows app icon (D-016): the pixel mark in the console accent on a hard-cornered `#242424` tile — the mark plus one ring of ground pixels (9×8), ten integer-scaled frames 16–256 px (bitmaps up to 64 px, PNG above — Tk's ICO reader needs the bitmap headers), no anti-aliasing. Generated, never hand-edited; `test_app_icon.py` holds it to the mark |
 | `make_app_icon.py` | Rebuilds `thoughtborne.ico` from `console_ui.LOGO_MARK_A5` and `console_ui.ACCENT` (needs Pillow; build-time only) — run it when the mark or the accent changes. **Changing the icon's look? Ship it under a new filename** — Windows' icon caches key on the path and demonstrably survive a content change (field-tested 2026-09-15); the plan lives in #323 |
+| `make_pixel_svg.py` | Rebuilds every SVG form of the pixel logo from `console_ui` (stdlib only): the two pixel lockups above, `docs/favicon.svg`, and the site hero inside `docs/index.html` and `docs/en/index.html`. Run it when the mark, the wordmark or the accent changes; `test_pixel_svg.py` holds all five to the console |
 | `png/` | Raster exports of the masters (mark 16–512, wordmark/lockup 1024) |
 | `thoughtborne-avatar-512.png` | GitHub avatar upload — flattened on white so the channel reads in every theme |
 | `thoughtborne-social-preview.png` | GitHub social preview, 1280×640; also the English page's share card (`docs/en/index.html`, og:image) |
@@ -43,6 +44,8 @@ the taskbar, *Settings > Installed apps* and the settings window.
 | Mono gray | `#777777` | Final e in the mono wordmark |
 | White | `#FFFFFF` | Mark/wordmark on dark |
 | Console accent | `#59C2FF` | The pixel mark — console masthead, site favicon on dark, the app icon (`console_ui.ACCENT`) |
+| Accent, deep | `#0F6BA8` | The pixel mark on light grounds: the console accent's darker sibling (light pixel lockup; `--accent-deep` on the site) |
+| Off-white | `#DEE7ED` | The pixel wordmark on dark grounds (dark pixel lockup, site hero; `--term-text` on the site) |
 | App-icon tile | `#242424` | Ground of `thoughtborne.ico`: neutral dark grey, equal RGB, no blue cast |
 
 Typography: Inter Medium (SIL OFL), +2.5% em tracking, lowercase — converted
