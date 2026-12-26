@@ -53,6 +53,11 @@ side is checked through its building blocks (reader, supersede, announce) plus a
 static text guard that run() reads the markers before converting sidecars;
 run()'s inline merge itself is not callable without a refactor.
 
+The retry key itself (on_retry_last_failed) is driven with real launches and real
+workers: a failed recording comes first, otherwise the last recording is taken
+again on the selected engine, never while a transcription runs, and a failing redo
+leaves no marker.
+
   - #141 closes a hole in that file lane: the async stage used to swallow its own
     transport/API errors and report clean-but-empty -- so a real outage
     masqueraded as "no speech" and disarmed the retry. Since #212 that async
@@ -699,6 +704,61 @@ class _SlotApp(_FakeApp):
 
     def _show(self, name):
         return "Ctrl+Alt+R"
+
+
+class _RetryKeyApp(_SlotApp):
+    """_SlotApp with the REAL launch and retry-key path (start_processing_thread,
+    on_retry_last_failed and both workers), so a case can press the key and read
+    which recording went to which engine."""
+    process_recording_thread = tb.ThoughtborneApp.process_recording_thread
+    start_processing_thread = tb.ThoughtborneApp.start_processing_thread
+    on_retry_last_failed = tb.ThoughtborneApp.on_retry_last_failed
+    retry_recording_thread = tb.ThoughtborneApp.retry_recording_thread
+    _resolve_failed_slot = tb.ThoughtborneApp._resolve_failed_slot
+
+    def __init__(self):
+        super().__init__()
+        self.audio_recorder = _ArchivingAudio()
+        self.output_manager.get_next_sequence_number = lambda: 1
+        self._keyless = False
+        self.active_threads = []
+        self._last_recording = None
+        self._stamps = 0
+
+    def get_unique_timestamp(self):
+        self._stamps += 1
+        return f"20261226_154709_{self._stamps:03d}"
+
+    def _join(self):
+        for thread in self.active_threads:
+            thread.join(5)
+
+    def dictate(self, engine):
+        """One finished dictation on `engine`; returns its timestamp."""
+        self.transcriber = engine
+        assert self.start_processing_thread([b"x"], 1.0)
+        self._join()
+        return self._last_recording[0]
+
+    def press_retry(self, engine):
+        """Switch to `engine`, press the key, wait for the worker."""
+        self.transcriber = engine
+        self.on_retry_last_failed()
+        self._join()
+
+
+class _PathEngine(_ProbeEngine):
+    """_ProbeEngine that also records which files it was handed. `outage` makes it
+    report a failed call through the error sink, as the real engines do."""
+    def __init__(self, text="hello world", outage=False):
+        super().__init__("" if outage else text)
+        self.outage, self.paths = outage, []
+
+    def transcribe(self, path, duration, *, error_sink=None):
+        self.paths.append(Path(path).name)
+        if self.outage:
+            error_sink.errored, error_sink.reason = True, "no-connection"
+        return super().transcribe(path, duration, error_sink=error_sink)
 
 
 def _run_worker(app, engine, ts, duration=1.0, sidecar=None, seq=90):
@@ -2054,6 +2114,87 @@ def test_pyautogui_pause_zero_after_import():
         f"output_handler must set pyautogui.PAUSE = 0 at import (#345); got {pause!r}"
 
 
+# ---- the retry key without a failed recording (D-001, 2026-12-26 addendum) ---
+
+def test_retry_key_does_nothing_before_the_first_recording():
+    _reset()
+    app, eng = _RetryKeyApp(), _PathEngine()
+    app.press_retry(eng)
+    assert eng.paths == [] and app.output_manager.tasks == []
+
+
+def test_retry_key_repeats_a_rescued_recording_on_another_engine():
+    """The case behind the rule: failed on one engine, rescued on a second, wanted
+    once more on a third. The archive carries the second engine's name by then."""
+    _reset()
+    app, second, third = _RetryKeyApp(), _PathEngine("second"), _PathEngine("third")
+    ts = app.dictate(_PathEngine(outage=True))
+    app.press_retry(second)
+    assert app._last_failed is None and second.paths == [f"voice_{ts}.mp3"], second.paths
+    app.press_retry(third)
+    assert third.paths == [f"voice_{ts}_{tb.engine_code(second)}.mp3"], third.paths
+    assert app.output_manager.tasks[-1].transcript == "third"
+    assert _markers() == []
+
+
+def test_retry_key_takes_a_failed_recording_before_a_newer_one():
+    _reset()
+    app, eng = _RetryKeyApp(), _PathEngine()
+    failed = app.dictate(_PathEngine(outage=True))
+    app.dictate(_PathEngine())
+    app.press_retry(eng)
+    assert eng.paths == [f"voice_{failed}.mp3"], eng.paths
+    # From here on "the last one" is the recording just retried, not the newest.
+    app.press_retry(eng)
+    assert len(eng.paths) == 2 and eng.paths[1].startswith(f"voice_{failed}_"), eng.paths
+
+
+def test_retry_key_repeats_a_no_speech_recording():
+    """The last recording means the last one: a no-speech verdict is one engine's,
+    and skipping it would insert the text of the dictation before it."""
+    _reset()
+    app, eng = _RetryKeyApp(), _PathEngine()
+    app.dictate(_PathEngine())
+    silent = app.dictate(_PathEngine(text=""))
+    app.press_retry(eng)
+    assert eng.paths == [f"voice_{silent}.mp3"], eng.paths
+
+
+def test_failed_redo_leaves_no_marker_and_can_be_repeated():
+    """A redo that fails, reported or raised, loses nothing: no marker, so the next
+    start announces no untranscribed recording. The key still takes it again."""
+    _reset()
+    raising = _PathEngine()
+    raising.raise_on_entry = RuntimeError("boom")
+    app, eng = _RetryKeyApp(), _PathEngine()
+    ts = app.dictate(_PathEngine())
+    for failing in (_PathEngine(outage=True), raising):
+        app.press_retry(failing)
+        assert len(failing.paths) == 1 and app.output_manager.tasks[-1].is_error is True
+        assert _markers() == [], _markers()
+    app.press_retry(eng)
+    assert len(eng.paths) == 1 and eng.paths[0].startswith(f"voice_{ts}_"), eng.paths
+
+
+def test_retry_key_waits_for_a_running_transcription():
+    """While the last dictation is in flight the key must neither retry it on top
+    of itself (#259) nor fall back to the recording before it."""
+    _reset()
+    app, eng = _RetryKeyApp(), _PathEngine()
+    app.dictate(_PathEngine())
+    release = threading.Event()
+    slow = _PathEngine()
+    slow.transcribe = lambda *a, **k: release.wait(5) and "slow"
+    app.transcriber = slow
+    app.start_processing_thread([b"x"], 1.0)
+    app.transcriber = eng
+    app.on_retry_last_failed()
+    running = len(app.active_threads)
+    release.set()
+    app._join()
+    assert running == 1 and eng.paths == [], (running, eng.paths)
+
+
 CASES = [
     test_write_arms_unannounced,
     test_mark_announced_still_arms_silently,
@@ -2109,6 +2250,13 @@ CASES = [
     test_insession_marker_write_failure_costs_nothing,
     test_two_interrupted_runs_then_startup_keeps_only_newer,
     test_startup_reads_markers_before_converting_sidecars,
+    # the retry key without a failed recording: the last one again
+    test_retry_key_does_nothing_before_the_first_recording,
+    test_retry_key_repeats_a_rescued_recording_on_another_engine,
+    test_retry_key_takes_a_failed_recording_before_a_newer_one,
+    test_retry_key_repeats_a_no_speech_recording,
+    test_failed_redo_leaves_no_marker_and_can_be_repeated,
+    test_retry_key_waits_for_a_running_transcription,
     # #141 Tier 2 (real SonioxAsyncTranscriber, scripted fake httpx)
     test_async_job_error_sets_sink_and_reads_error_message,
     test_async_poll_timeout_sets_sink,

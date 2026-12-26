@@ -28,6 +28,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`Ctrl+Alt+R` now always has something to retry: the last recording, on the current
+  engine.** So far the key only took a recording whose transcription had failed. Now, with
+  no failed one waiting, it transcribes the last recording again, so a dictation that came
+  out badly can be repeated on another engine: switch with `Ctrl+Alt+L`, then press
+  `Ctrl+Alt+R`. A failed recording still comes first. The new text is inserted at the
+  cursor in addition to the old one, and both transcripts stay in `history/` when the
+  engines differ. The key does nothing while a transcription is still running, unless a
+  failed recording is waiting, and it does not reach back past a restart of the tool. The
+  labels in the key overview and the settings app no longer say "failed". See the
+  2026-12-26 addendum to D-001.
 - **The settings window and the setup wizard open in German on a German Windows.**
   When no language is stored in the settings yet, they follow the Windows display
   language: German there, English everywhere else. A language picked with the header

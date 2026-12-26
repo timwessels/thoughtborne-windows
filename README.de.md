@@ -212,7 +212,7 @@ Die eigenen Daten bleiben lokal: Jedes Diktat liegt in einem gemeinsamen `histor
 | `Ctrl+Alt+H` | Stopp + an der Cursor-Position einfügen (simuliertes Tippen) |
 | `Ctrl+Alt+X` | Aufnahme abbrechen (nichts wird eingefügt) |
 | `Ctrl+Alt+P` | Aufnahme pausieren, erneut drücken setzt sie fort (was dazwischen gesagt wird, wird nicht aufgenommen) |
-| `Ctrl+Alt+R` | Letzte fehlgeschlagene Transkription wiederholen (aus der archivierten Aufnahme) |
+| `Ctrl+Alt+R` | Letzte Aufnahme noch einmal transkribieren, mit der gerade gewählten Engine (eine fehlgeschlagene hat Vorrang) |
 | `Ctrl+Alt+L` | Transkriptions-API wechseln (zyklisch: ElevenLabs Scribe v3 → Soniox Live v6 → Soniox v6 → Groq Whisper Large v3 → Groq Whisper Turbo v3); die gewählte Engine wird gemerkt und startet beim nächsten Mal |
 | `Ctrl+Alt+6` | Den Ordner mit Aufnahmen & Transkripten (`history/`) im Explorer öffnen |
 | `Ctrl+Alt+G` | Die Einstellungs-App öffnen (Zahnrad) |

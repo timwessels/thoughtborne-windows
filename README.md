@@ -212,7 +212,7 @@ Your data stays with you: every dictation is kept in one `history/` folder in th
 | `Ctrl+Alt+H` | Stop + insert at the cursor (simulated typing) |
 | `Ctrl+Alt+X` | Cancel the recording (nothing is inserted) |
 | `Ctrl+Alt+P` | Pause the recording, press again to resume (nothing said in between is recorded) |
-| `Ctrl+Alt+R` | Retry the last failed transcription (from the archived recording) |
+| `Ctrl+Alt+R` | Transcribe the last recording again with the current engine (a failed one comes first) |
 | `Ctrl+Alt+L` | Switch transcription API (cycles ElevenLabs Scribe v3 → Soniox Live v6 → Soniox v6 → Groq Whisper Large v3 → Groq Whisper Turbo v3); the engine you switch to is remembered and starts the next session |
 | `Ctrl+Alt+6` | Open the recordings & transcripts folder (`history/`) in Explorer |
 | `Ctrl+Alt+G` | Open the settings app (G as in gear) |

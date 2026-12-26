@@ -131,10 +131,15 @@ class _FailedRecording(NamedTuple):
     Holds just enough to re-transcribe the archived MP3 as a fresh dictation:
     the deterministic archive path, the duration (passed to the file engine),
     and the origin timestamp for log correlation. Immutable so the slot
-    can be compared by identity (see _resolve_failed_slot)."""
+    can be compared by identity (see _resolve_failed_slot).
+
+    `untranscribed` is False when Ctrl+Alt+R takes a recording that already had
+    its verdict (on_retry_last_failed): nothing is lost there, so a failing redo
+    must not leave a retry marker behind."""
     archived_mp3_path: str
     duration: float
     origin_timestamp: str
+    untranscribed: bool = True
 
 
 def _describe_construction_failure(error: Exception) -> str:
@@ -737,6 +742,11 @@ class ThoughtborneApp:
         # reference swap; never held across transcribe work.
         self._last_failed: Optional[_FailedRecording] = None
         self._last_failed_lock = threading.Lock()
+        # (timestamp, duration) of the recording last handed to a worker, by a
+        # dictation or by a retry: what Ctrl+Alt+R takes when nothing failed is
+        # waiting. Set at launch, not on completion, so parallel dictations that
+        # finish out of order cannot swap it. This session only.
+        self._last_recording: Optional[Tuple[str, float]] = None
 
         # Exit-salvage state (#49 layer 1): flag + lock make the salvage
         # idempotent across its callers -- the exit hotkey on the listener
@@ -1079,6 +1089,7 @@ class ThoughtborneApp:
         thread.daemon = True
         thread.start()
         self.active_threads.append(thread)
+        self._last_recording = (timestamp, duration)
 
         logger.info(f"New processing thread started: {thread.name} (Seq: {sequence_number}) using {transcriber.get_name()}",
                     extra=FILE_ONLY)
@@ -1974,7 +1985,11 @@ class ThoughtborneApp:
         return kwargs
 
     def on_retry_last_failed(self):
-        """Callback for retry last failed transcription (Ctrl+Alt+R, Issue #24).
+        """Callback for retry last transcription (Ctrl+Alt+R, Issue #24).
+
+        A failed recording comes first. With none waiting, the last recording is
+        transcribed again on the selected engine, whatever its first run returned
+        (D-001, 2026-12-26 addendum).
 
         Runs on the listener thread, so it must only read the slot and spawn a
         worker -- never transcribe inline (that would freeze Stop/Cancel/Exit).
@@ -1989,11 +2004,27 @@ class ThoughtborneApp:
             return
         hotkey_display = self._show('retry_last_failed')
 
+        # Before the slot: a worker failing in between has then filled it.
+        transcribing = any(t.is_alive() for t in self.active_threads)
         with self._last_failed_lock:
             rec = self._last_failed  # atomic local copy of the reference
         if rec is None:
-            logger.info(f"{hotkey_display} pressed but no failed transcription to retry")
-            return
+            if self._last_recording is None:
+                logger.info(f"{hotkey_display} pressed but nothing to retry yet")
+                return
+            if transcribing:
+                # The last recording may be the one in flight, which is never
+                # retried on top of itself (#259) -- and falling back to the one
+                # before it would insert a text nobody asked for.
+                logger.info(f"{hotkey_display} pressed while a transcription is still running "
+                            f"-- press it again afterwards")
+                return
+            timestamp, duration = self._last_recording
+            # Looked up by timestamp: a transcribed archive has been renamed to
+            # carry its engine (#62), a rescued one carries _recovered (#98).
+            archived_mp3 = next(ARCHIVE_FOLDER.glob(f"voice_{timestamp}*.mp3"),
+                                ARCHIVE_FOLDER / f"voice_{timestamp}.mp3")
+            rec = _FailedRecording(str(archived_mp3), duration, timestamp, untranscribed=False)
         if not Path(rec.archived_mp3_path).exists():
             # Archive gone (manually cleared, never written). Leave the slot
             # as-is so a repeated R just no-ops rather than silently forgetting.
@@ -2021,6 +2052,7 @@ class ThoughtborneApp:
         thread.daemon = True
         thread.start()
         self.active_threads.append(thread)
+        self._last_recording = (rec.origin_timestamp, rec.duration)
 
         logger.info(f"Retry started ({hotkey_display}) for recording from "
                     f"{rec.origin_timestamp} (Seq: {sequence_number})", extra=FILE_ONLY)
@@ -2143,8 +2175,8 @@ class ThoughtborneApp:
             elif no_speech_verdict:
                 # A clean-but-empty retry on the selected engine (#138, generalizing
                 # #133): no transport/API error -- no speech, a final verdict a retry
-                # cannot change. Drop the marker (a second Ctrl+Alt+R then finds
-                # nothing to retry) and clear the in-memory slot, keep the audio in
+                # cannot change. Drop the marker and clear the in-memory slot (no
+                # start offers it again, and the slot is free), keep the audio in
                 # history, and say so honestly (the calm 'no speech' panel) instead of
                 # a misleading FAILED + retry hint.
                 logger.info(f"[{thread_name}] Retry empty (no speech) for sequence {sequence_number} "
@@ -2164,11 +2196,13 @@ class ThoughtborneApp:
                 # any prior _seen flavor, which would otherwise keep the panel
                 # suppressed. Net marker persistence is unchanged; only the _seen bit
                 # is reset. The FAILED panel drives via the OutputManager (#109).
+                # A redo of an already transcribed recording has no marker to renew.
                 logger.warning(f"[{thread_name}] Retry failed for sequence {sequence_number} "
                                f"-- recording from {rec.origin_timestamp} stays retryable",
                                extra=FILE_ONLY)
-                delete_retry_marker(rec.archived_mp3_path)
-                write_retry_marker(rec.archived_mp3_path, rec.duration)
+                if rec.untranscribed:
+                    delete_retry_marker(rec.archived_mp3_path)
+                    write_retry_marker(rec.archived_mp3_path, rec.duration)
                 task.is_error = True
                 task.error_reason = retry_reason  # #159 renders it on the FAILED panel
                 task.error_provider = _error_provider(transcriber)
@@ -2180,7 +2214,7 @@ class ThoughtborneApp:
                 # empty" retry nudge (#179 extends the auth carve-out to no-credit).
                 task.error_inconclusive = transcriber.is_live and retry_reason not in ("auth", "no-credit")
                 task.is_complete = True
-                # Failed retry: the in-memory slot already points at rec, leave it retryable.
+                # Failed retry: the slot (or _last_recording) already points at rec, leave it retryable.
 
             self.output_manager.add_task(task)
 
@@ -2193,8 +2227,9 @@ class ThoughtborneApp:
             # bit is reset (delete clears any prior flavor, then a fresh un-announced
             # write). Both best-effort/never-raise; rec.archived_mp3_path existence
             # was checked in on_retry_last_failed.
-            delete_retry_marker(rec.archived_mp3_path)
-            write_retry_marker(rec.archived_mp3_path, rec.duration)
+            if rec.untranscribed:
+                delete_retry_marker(rec.archived_mp3_path)
+                write_retry_marker(rec.archived_mp3_path, rec.duration)
             task.is_error = True
             task.is_complete = True
             self.output_manager.add_task(task)

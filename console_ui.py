@@ -121,7 +121,7 @@ KEY_LABELS = {   # the KEYS grid; exactly the action names
     "stop_recording_keyboard": "stop, type text",
     "cancel_recording": "cancel recording",
     "pause_recording": "pause / resume",
-    "retry_last_failed": "retry last failed",
+    "retry_last_failed": "retry last",
     "switch_api": "switch model",
     "open_history": "open history",
     "open_settings": "settings (gear)",
