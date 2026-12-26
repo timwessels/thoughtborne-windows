@@ -1499,7 +1499,7 @@ def _make_fake_httpx(post_script, get_script, deleted=None, delete_fails=(),
     closed it refuses every request, as httpx's own client does."""
     mod = types.ModuleType("httpx")
     mod.HTTPStatusError = _FakeHTTPStatusError
-    mod.Timeout = lambda *a, **k: (a, k)   # the ElevenLabs post builds one (#343)
+    mod.Timeout = lambda *a, **k: (a, k)   # every request builds one (#352)
     posts = iter(post_script)
     gets = iter(get_script)
 

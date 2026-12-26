@@ -26,8 +26,8 @@ from typing import Optional
 from groq import Groq, AuthenticationError
 
 from config import (
-    GROQ_MODEL, GROQ_LARGE_MODEL, LANGUAGE, TEXT_ARCHIVE_FOLDER,
-    GROQ_API_KEY, SONIOX_API_KEY, API_DISPLAY, ENGINE_TOKENS,
+    GROQ_MODEL, GROQ_LARGE_MODEL, GROQ_TIMEOUT_SECONDS, LANGUAGE, TEXT_ARCHIVE_FOLDER,
+    GROQ_API_KEY, SONIOX_API_KEY, API_DISPLAY, ENGINE_TOKENS, CONNECT_TIMEOUT_SECONDS,
     SONIOX_ASYNC_API_BASE, SONIOX_ASYNC_MODEL, SONIOX_ASYNC_POLL_INTERVAL,
     SONIOX_ASYNC_MAX_POLL_ATTEMPTS, SONIOX_ASYNC_DELETE_TIMEOUT_SECONDS,
     SONIOX_WS_URL, SONIOX_RT_MODEL, SONIOX_LIVE_FINALIZE_DELAY,
@@ -36,7 +36,7 @@ from config import (
     SONIOX_LIVE_FINALIZE_DRAIN_TIMEOUT, SONIOX_LIVE_CLOSE_TIMEOUT,
     SONIOX_LANGUAGE_HINTS, SONIOX_CONTEXT, soniox_live_endpointing_params,
     ELEVENLABS_API_KEY, ELEVENLABS_API_BASE, ELEVENLABS_MODEL, ELEVENLABS_NO_VERBATIM,
-    ELEVENLABS_TIMEOUT_SECONDS, ELEVENLABS_CONNECT_TIMEOUT_SECONDS, ELEVENLABS_KEYTERMS,
+    ELEVENLABS_TIMEOUT_SECONDS, ELEVENLABS_KEYTERMS,
     ELEVENLABS_DELETE_DELAY_SECONDS, ELEVENLABS_DELETE_TIMEOUT_SECONDS,
     RATE, CHANNELS, FILE_ONLY,
 )
@@ -92,6 +92,14 @@ def _one_line_error(error: BaseException) -> str:
     text = str(error).strip()
     first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
     return f"{type(error).__name__}: {first}" if first else type(error).__name__
+
+
+def _http_timeout(seconds: float):
+    """The timeout of one HTTP request: `seconds` for each wait on the service, and
+    the shared CONNECT_TIMEOUT_SECONDS for connecting (#352). A bare number handed to
+    httpx would count for connecting too."""
+    import httpx
+    return httpx.Timeout(seconds, connect=CONNECT_TIMEOUT_SECONDS)
 
 
 # ---- coarse error categories for the per-call sink (#138) ------------------
@@ -463,7 +471,8 @@ class GroqTranscriber(AbstractTranscriber):
     def _initialize_client(self):
         """Initialize Groq client"""
         try:
-            self.client = Groq(api_key=self.api_key)
+            self.client = Groq(api_key=self.api_key,
+                               timeout=_http_timeout(GROQ_TIMEOUT_SECONDS))
             logger.info("Groq client initialized successfully", extra=FILE_ONLY)
         except Exception as e:
             logger.error(f"Failed to initialize Groq client: {e}")
@@ -715,7 +724,7 @@ class SonioxAsyncTranscriber(AbstractTranscriber):
                 resp = client.post(
                     f"{SONIOX_ASYNC_API_BASE}/v1/files",
                     files={"file": (os.path.basename(audio_file_path), f)},
-                    timeout=60
+                    timeout=_http_timeout(60)
                 )
             resp.raise_for_status()
             file_id = resp.json()["id"]
@@ -734,7 +743,7 @@ class SonioxAsyncTranscriber(AbstractTranscriber):
             resp = client.post(
                 f"{SONIOX_ASYNC_API_BASE}/v1/transcriptions",
                 json=tx_config,
-                timeout=30
+                timeout=_http_timeout(30)
             )
             resp.raise_for_status()
             tx_id = resp.json()["id"]
@@ -744,7 +753,7 @@ class SonioxAsyncTranscriber(AbstractTranscriber):
             for attempt in range(SONIOX_ASYNC_MAX_POLL_ATTEMPTS):
                 resp = client.get(
                     f"{SONIOX_ASYNC_API_BASE}/v1/transcriptions/{tx_id}",
-                    timeout=15
+                    timeout=_http_timeout(15)
                 )
                 resp.raise_for_status()
                 status = resp.json()["status"]
@@ -777,7 +786,7 @@ class SonioxAsyncTranscriber(AbstractTranscriber):
             # Step 4: Get transcript
             resp = client.get(
                 f"{SONIOX_ASYNC_API_BASE}/v1/transcriptions/{tx_id}/transcript",
-                timeout=15
+                timeout=_http_timeout(15)
             )
             resp.raise_for_status()
             text = resp.json().get("text", "").strip()
@@ -1013,6 +1022,7 @@ class SonioxLiveTranscriber(AbstractTranscriber):
                 self._ws = connect(
                     SONIOX_WS_URL,
                     additional_headers={"Authorization": f"Bearer {self.api_key}"},
+                    open_timeout=CONNECT_TIMEOUT_SECONDS,
                     close_timeout=SONIOX_LIVE_CLOSE_TIMEOUT,
                 )
 
@@ -1595,8 +1605,7 @@ class ElevenLabsTranscriber(AbstractTranscriber):
                     f"{ELEVENLABS_API_BASE}/v1/speech-to-text",
                     data=form,
                     files={"file": (os.path.basename(audio_file_path), f)},
-                    timeout=httpx.Timeout(ELEVENLABS_TIMEOUT_SECONDS,
-                                          connect=ELEVENLABS_CONNECT_TIMEOUT_SECONDS),
+                    timeout=_http_timeout(ELEVENLABS_TIMEOUT_SECONDS),
                 )
             resp.raise_for_status()
             body = resp.json()

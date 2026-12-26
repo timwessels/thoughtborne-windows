@@ -37,7 +37,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   engines differ. The key does nothing while a transcription is still running, unless a
   failed recording is waiting, and it does not reach back past a restart of the tool. The
   labels in the key overview and the settings app no longer say "failed". See the
-  2026-12-26 addendum to D-001.
+  2026-12-26 addendum to D-001 (#351).
+- **A dead connection is reported sooner, with one limit for every engine.** Connecting to
+  a service now takes at most 5 seconds per server address. Until now ElevenLabs had 10
+  seconds, and the Soniox file engine had no limit of its own and could take over 40
+  seconds to say "no connection". Now ElevenLabs says so after 5 seconds and Soniox,
+  which has two addresses, after 10. When only the first of the two does not answer, the
+  text now comes about 16 seconds sooner. Soniox Live, which connects at the start of a
+  recording, goes from 10 seconds to the same limit, which halves the time the hotkeys
+  hang there on a dead connection. Groq still tries up to three times before it gives up,
+  because that also bridges a short overload of the service. The limits for uploading and
+  for waiting on a transcript are unchanged (#352, #253).
 - **The settings window and the setup wizard open in German on a German Windows.**
   When no language is stored in the settings yet, they follow the Windows display
   language: German there, English everywhere else. A language picked with the header

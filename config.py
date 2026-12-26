@@ -532,6 +532,9 @@ RECORDING_LOOP_STALE_SECONDS = 15.0
 # ===== GROQ API SETTINGS =====
 GROQ_MODEL = "whisper-large-v3-turbo"  # 'groq' carousel entry (fastest)
 GROQ_LARGE_MODEL = "whisper-large-v3"  # 'groq-large' carousel entry (higher accuracy, #36)
+# The Groq SDK's own default, spelled out because handing it CONNECT_TIMEOUT_SECONDS
+# replaces its whole timeout.
+GROQ_TIMEOUT_SECONDS = 60.0
 # Dictation language sent by the Groq and ElevenLabs engines. "de" for German, "en"
 # for English; None would mean auto-detect, but the ElevenLabs request sends the value
 # as it is and would have to leave the field out instead.
@@ -629,6 +632,20 @@ GROQ_API_KEY = _ENV_VALUES.get('GROQ_API_KEY')
 SONIOX_API_KEY = _ENV_VALUES.get('SONIOX_API_KEY')
 ELEVENLABS_API_KEY = _ENV_VALUES.get('ELEVENLABS_API_KEY')
 
+# ===== CONNECT LIMIT, ALL ENGINES (#352) =====
+# How long an engine tries to connect before it reports "no connection". It counts per
+# server address, and Python tries the addresses behind a name one after the other: on a
+# dead line ElevenLabs (one address) gives up after 5 s, Soniox (two) after 10 s. Without
+# a limit Windows takes 21 s per address (measured 2026-12-26), which also delayed runs
+# whose second address answered at once. Not shorter, so a slow line still connects; a
+# recording given up on stays retryable.
+# Groq takes up to three times as long: its SDK repeats a failed attempt twice, left on
+# because that also bridges a short overload.
+# Soniox Live is stricter: websockets also counts the limit for the whole opening, so a
+# dead first address uses it up and the text comes from the file engine. Its connect holds
+# up the hotkeys, or the recording loop when push-to-talk started the recording (#131).
+CONNECT_TIMEOUT_SECONDS = 5.0
+
 # ===== ELEVENLABS SCRIBE SETTINGS (#343) =====
 # File engine: one request uploads the recording and returns the finished transcript.
 ELEVENLABS_API_BASE = "https://api.elevenlabs.io"
@@ -642,9 +659,8 @@ ELEVENLABS_NO_VERBATIM = True
 # minutes -- httpx's own 5 s default would cut a 10-minute dictation off). Generous on
 # purpose: running out costs the dictation and leaves a transcript at ElevenLabs whose
 # id the tool never learns, while a hanging service only costs waiting -- the recording
-# stays retryable. Connecting gets far less, so a dead network is reported quickly.
+# stays retryable. Connecting has its own, far shorter limit (CONNECT_TIMEOUT_SECONDS).
 ELEVENLABS_TIMEOUT_SECONDS = 300.0
-ELEVENLABS_CONNECT_TIMEOUT_SECONDS = 10.0
 # ElevenLabs stores every transcript, and the engine deletes it again -- but not at
 # once. A DELETE sent right after the response was answered with 200 and still left
 # the transcript in place in most runs; from 0.5 s on it took effect in 27 of 27 runs,

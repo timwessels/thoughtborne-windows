@@ -17,7 +17,7 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 
 | ID | Decision | Status |
 | --- | --- | --- |
-| D-001 | Untranscribed-recording recovery: remind once, keep it retryable | Active; extended 2026-07-22 (#138/#159), 2026-08-15 (#179), 2026-11-21 (#259) and 2026-12-26 — without a failed recording `Ctrl+Alt+R` takes the last one again |
+| D-001 | Untranscribed-recording recovery: remind once, keep it retryable | Active; extended 2026-07-22 (#138/#159), 2026-08-15 (#179), 2026-11-21 (#259) and 2026-12-26 (#351) — without a failed recording `Ctrl+Alt+R` takes the last one again |
 | D-002 | Settings app: how it writes config, and when the tool sees changes | Active; the 2026-08-16 addenda drop the `defaults.api` diff for this surface (#198) and narrow the no-coordination clause (#202); extended 2026-08-25 (#233); narrowed 2026-09-19 by D-026 — backup-then-overwrite, abort only on a failed backup, invalid owned values normalize on save, the blank-key guard retired |
 | D-003 | Typed inserts are capped at 4,000 characters, not repaired | Active |
 | D-004 | A second instance refuses rather than running deaf | Active; narrowed 2026-09-07 (#269) — the developer opt-out is read from the install directory's `.env` only, per D-017 |
@@ -142,8 +142,8 @@ follows:
   recording also prunes the marker of an older dictation still in flight.
   Maintainer-instructed 2026-11-21. Not a supersede — this extends D-001's own
   enumeration of sources.
-- **2026-12-26 addendum — the key also repeats a recording that did not fail.** With
-  no failed recording waiting, `Ctrl+Alt+R` transcribes the last recording once more,
+- **2026-12-26 addendum (#351) — the key also repeats a recording that did not fail.**
+  With no failed recording waiting, `Ctrl+Alt+R` transcribes the last recording once more,
   on the engine selected now. The case behind it: a dictation failed on one engine,
   was rescued on a second, and was wanted once more on a better third, where the key
   answered that there was nothing to retry. A failed recording still comes first.
