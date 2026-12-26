@@ -26,15 +26,16 @@ from typing import Optional
 from groq import Groq, AuthenticationError
 
 from config import (
-    GROQ_MODEL, GROQ_LARGE_MODEL, GROQ_TIMEOUT_SECONDS, LANGUAGE, TEXT_ARCHIVE_FOLDER,
+    GROQ_MODEL, GROQ_LARGE_MODEL, GROQ_TIMEOUT_SECONDS, TEXT_ARCHIVE_FOLDER,
     GROQ_API_KEY, SONIOX_API_KEY, API_DISPLAY, ENGINE_TOKENS, CONNECT_TIMEOUT_SECONDS,
+    DICTATION_LANGUAGES,
     SONIOX_ASYNC_API_BASE, SONIOX_ASYNC_MODEL, SONIOX_ASYNC_POLL_INTERVAL,
     SONIOX_ASYNC_MAX_POLL_ATTEMPTS, SONIOX_ASYNC_DELETE_TIMEOUT_SECONDS,
     SONIOX_WS_URL, SONIOX_RT_MODEL, SONIOX_LIVE_FINALIZE_DELAY,
     SONIOX_LIVE_FINALIZE_TIMEOUT,
     SONIOX_LIVE_QUEUE_MAX_CHUNKS, SONIOX_LIVE_SENDER_JOIN_TIMEOUT,
     SONIOX_LIVE_FINALIZE_DRAIN_TIMEOUT, SONIOX_LIVE_CLOSE_TIMEOUT,
-    SONIOX_LANGUAGE_HINTS, SONIOX_CONTEXT, soniox_live_endpointing_params,
+    SONIOX_CONTEXT, soniox_live_endpointing_params,
     ELEVENLABS_API_KEY, ELEVENLABS_API_BASE, ELEVENLABS_MODEL, ELEVENLABS_NO_VERBATIM,
     ELEVENLABS_TIMEOUT_SECONDS, ELEVENLABS_KEYTERMS,
     ELEVENLABS_DELETE_DELAY_SECONDS, ELEVENLABS_DELETE_TIMEOUT_SECONDS,
@@ -577,12 +578,11 @@ class GroqTranscriber(AbstractTranscriber):
         try:
             start_time = time.time()
             
-            # Open and transcribe audio file
+            # Open and transcribe audio file. No language named: see DICTATION_LANGUAGES.
             with open(audio_file_path, "rb") as audio_file:
                 transcription = self.client.audio.transcriptions.create(
                     file=audio_file,
                     model=self.model,
-                    language=LANGUAGE,
                     response_format="text"
                 )
             
@@ -735,7 +735,7 @@ class SonioxAsyncTranscriber(AbstractTranscriber):
             tx_config = {
                 "model": SONIOX_ASYNC_MODEL,
                 "file_id": file_id,
-                "language_hints": SONIOX_LANGUAGE_HINTS,
+                "language_hints": DICTATION_LANGUAGES,
             }
             if SONIOX_CONTEXT:
                 tx_config["context"] = SONIOX_CONTEXT
@@ -1032,7 +1032,7 @@ class SonioxLiveTranscriber(AbstractTranscriber):
                     "audio_format": "pcm_s16le",
                     "num_channels": CHANNELS,
                     "sample_rate": sample_rate_override if sample_rate_override is not None else RATE,
-                    "language_hints": SONIOX_LANGUAGE_HINTS,
+                    "language_hints": DICTATION_LANGUAGES,
                     "enable_endpoint_detection": True,
                 }
                 if SONIOX_CONTEXT:
@@ -1590,7 +1590,8 @@ class ElevenLabsTranscriber(AbstractTranscriber):
             client = httpx.Client(headers=self.headers)
             form = {
                 "model_id": ELEVENLABS_MODEL,
-                "language_code": LANGUAGE,
+                "language_code": DICTATION_LANGUAGES[0],
+                "secondary_language_codes": DICTATION_LANGUAGES[1:],
                 "no_verbatim": ELEVENLABS_NO_VERBATIM,
                 # Sent explicitly so a changed service default cannot add speaker
                 # labels or "(laughter)" to an inserted text.

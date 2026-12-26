@@ -49,7 +49,8 @@ so its own filter is checked rule by rule, on the real import path (warning only
 with an ElevenLabs key), and once more in the real request -- with a fake key and
 httpx's transport refusing, since the workshop `.env` may hold a real one. As these
 lanes see each request whole, they also hold every engine to the one connect limit
-(#352); a short lane of its own does that for the Groq client.
+(#352) and to the dictation languages (#8): German and English where the service takes
+both, none for Groq. Two short lanes of their own do that for the Groq engines.
 
 `.env` (#238, #269) gets the same treatment for the same reason -- it is written by
 hand or by an assisting agent, on a Windows whose PowerShell defaults are ANSI,
@@ -2216,7 +2217,7 @@ def test_soniox_context_async_request():
             body = bodies[0] if bodies else {}
             check(body.get("model") == config.SONIOX_ASYNC_MODEL,
                   f"async {label}: the request names model {body.get('model')!r}")
-            check(body.get("language_hints") == config.SONIOX_LANGUAGE_HINTS,
+            check(body.get("language_hints") == ["de", "en"],
                   f"async {label}: the request's language_hints are "
                   f"{body.get('language_hints')!r}")
             if ctx is None:
@@ -2261,6 +2262,49 @@ def test_groq_client_limits():
         want = httpx.Timeout(config.GROQ_TIMEOUT_SECONDS, connect=config.CONNECT_TIMEOUT_SECONDS)
         check(limits == [want],
               f"the Groq client(s) got the timeouts {limits!r}, expected one with {want!r}")
+    finally:
+        (transcriber.Groq, transcriber.GROQ_API_KEY,
+         transcriber.TEXT_ARCHIVE_FOLDER) = saved_tx
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_groq_request():
+    """No Groq request names a language (#8). Whisper takes a single one, and with "de"
+    English speech came back as broken German. Driven through the production
+    `transcribe()` of both Groq engines, with the SDK's client replaced by a recorder."""
+    try:
+        import transcriber
+    except ModuleNotFoundError as e:
+        print(f"    (skipped the Groq request lane: '{e.name}' is not "
+              f"installed off Windows)")
+        return
+
+    sent = []
+
+    def fake_create(**kwargs):
+        sent.append(kwargs)
+        return "fixture transcript"
+
+    client = types.SimpleNamespace(audio=types.SimpleNamespace(
+        transcriptions=types.SimpleNamespace(create=fake_create)))
+    saved_tx = (transcriber.Groq, transcriber.GROQ_API_KEY, transcriber.TEXT_ARCHIVE_FOLDER)
+    tmp = tempfile.mkdtemp(prefix="tb_config_groq_request_")
+    try:
+        transcriber.Groq = lambda **kwargs: client
+        transcriber.GROQ_API_KEY = "not-a-real-key"
+        transcriber.TEXT_ARCHIVE_FOLDER = Path(tmp) / "transcripts"
+        audio = Path(tmp) / "fixture.mp3"
+        audio.write_bytes(b"not real audio")
+        for model in (config.GROQ_MODEL, config.GROQ_LARGE_MODEL):
+            sent.clear()
+            text = transcriber.GroqTranscriber(model=model).transcribe(str(audio), 1.0)
+            check(text == "fixture transcript",
+                  f"groq {model}: transcribe() returned {text!r} -- the lane is no "
+                  f"longer driving the real path it means to assert on")
+            fields = [{k: v for k, v in kwargs.items() if k != "file"} for kwargs in sent]
+            check(fields == [{"model": model, "response_format": "text"}],
+                  f"groq {model}: the request(s) carry {fields!r}, expected one with "
+                  f"the model and the format only")
     finally:
         (transcriber.Groq, transcriber.GROQ_API_KEY,
          transcriber.TEXT_ARCHIVE_FOLDER) = saved_tx
@@ -2370,8 +2414,8 @@ def test_elevenlabs_request():
                   f"elevenlabs {label}: the upload on the wire is {uploads!r}, expected "
                   f"the recording under the field 'file'")
             fields = re.findall(r'name="(\w+)"\r\n\r\n([^\r]*)\r\n', wire)
-            want = [("model_id", config.ELEVENLABS_MODEL), ("language_code", config.LANGUAGE),
-                    ("no_verbatim", "true"), ("diarize", "false"),
+            want = [("model_id", config.ELEVENLABS_MODEL), ("language_code", "de"),
+                    ("secondary_language_codes", "en"), ("no_verbatim", "true"), ("diarize", "false"),
                     ("tag_audio_events", "false")] + [("keyterms", t) for t in keyterms]
             check(fields == want,
                   f"elevenlabs {label}: the form on the wire is {fields!r}, expected {want!r}")
@@ -2477,6 +2521,9 @@ def test_soniox_context_live_config():
                       f"live {label}: the config JSON still carries api_key")
                 check(body.get("model") == config.SONIOX_RT_MODEL,
                       f"live {label}: the config names model {body.get('model')!r}")
+                check(body.get("language_hints") == ["de", "en"],
+                      f"live {label}: the config's language_hints are "
+                      f"{body.get('language_hints')!r}")
                 check(body.get("enable_endpoint_detection") is True,
                       f"live {label}: endpoint detection is "
                       f"{body.get('enable_endpoint_detection')!r}")
@@ -2551,6 +2598,7 @@ PLAIN_CASES = [
     test_soniox_context_async_request,
     test_soniox_context_live_config,
     test_groq_client_limits,
+    test_groq_request,
     test_elevenlabs_request,
 ]
 

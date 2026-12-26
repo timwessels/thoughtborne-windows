@@ -66,6 +66,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **English dictation works on every engine, with nothing to switch.** Until now every
+  request told the service to expect German. ElevenLabs and Soniox returned English
+  speech correctly all the same, but the two free Groq engines turned it into broken
+  German. Now ElevenLabs and Soniox are told to expect German and English. Groq accepts
+  only one language, so it gets none and detects it. German stays as it was: of 28 real
+  dictations the Soniox file engine returned every one unchanged, ElevenLabs differed no
+  more than between two runs with the same setting, and on Groq the only one of 14 that
+  changed was a near-silent recording. In `config.py`, `DICTATION_LANGUAGES` replaces
+  `LANGUAGE` and `SONIOX_LANGUAGE_HINTS` (#8).
+- **The READMEs name Groq's current free limits.** Groq has lowered them: per model, 100
+  requests and two hours of audio a day instead of 2,000 requests and eight hours.
 - **The logo at the top of the website no longer falls apart on phones.** The masthead
   there was live text: block characters in a monospace font. Phones take those
   characters from a different font than the spaces between them, so the letters of

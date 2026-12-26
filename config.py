@@ -535,10 +535,6 @@ GROQ_LARGE_MODEL = "whisper-large-v3"  # 'groq-large' carousel entry (higher acc
 # The Groq SDK's own default, spelled out because handing it CONNECT_TIMEOUT_SECONDS
 # replaces its whole timeout.
 GROQ_TIMEOUT_SECONDS = 60.0
-# Dictation language sent by the Groq and ElevenLabs engines. "de" for German, "en"
-# for English; None would mean auto-detect, but the ElevenLabs request sends the value
-# as it is and would have to leave the field out instead.
-LANGUAGE = "de"
 MAX_PARALLEL_TRANSCRIPTIONS = 3
 
 # ===== API SELECTION =====
@@ -646,6 +642,14 @@ ELEVENLABS_API_KEY = _ENV_VALUES.get('ELEVENLABS_API_KEY')
 # up the hotkeys, or the recording loop when push-to-talk started the recording (#131).
 CONNECT_TIMEOUT_SECONDS = 5.0
 
+# ===== DICTATION LANGUAGES, ALL ENGINES (#8) =====
+# German and English, with nothing to switch. Soniox takes the list as hints, which lean
+# recognition towards these languages without ruling out others; ElevenLabs takes the
+# first as the main language and the rest as further ones. Groq's Whisper accepts a single
+# language, and with "de" it turned English speech into broken German, so its request
+# names none and Whisper detects the language itself.
+DICTATION_LANGUAGES = ["de", "en"]
+
 # ===== ELEVENLABS SCRIBE SETTINGS (#343) =====
 # File engine: one request uploads the recording and returns the finished transcript.
 ELEVENLABS_API_BASE = "https://api.elevenlabs.io"
@@ -722,10 +726,6 @@ SONIOX_LIVE_FINALIZE_DRAIN_TIMEOUT = 5.0
 # close frame took 110-195 ms, once longer; a cancel needs no answer, so a
 # cut-off handshake there costs nothing.
 SONIOX_LIVE_CLOSE_TIMEOUT = 0.2
-
-# ===== SONIOX SHARED SETTINGS =====
-# Language and context settings used by both the Async and Live APIs
-SONIOX_LANGUAGE_HINTS = ["de"]
 
 # ===== SONIOX ENDPOINTING (#121) =====
 # Optional fine-tuning of Soniox's real-time endpoint detector, for the Live
