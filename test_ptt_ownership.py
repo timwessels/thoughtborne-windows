@@ -38,6 +38,9 @@ What it pins:
     trigger release still stops it through the configured insert path. This is the
     anchor against a guard that overreaches -- `owns and not is_recording` must
     stay silent for the whole life of a recording PTT does own.
+  - Pausing an owned recording (#350) changes none of that: a paused recording is
+    still a recording, so ownership holds and the trigger release stops it. A pause
+    rebuilt as `is_recording = False` would trip the #250 guard here.
   - Every key `hotkey_parse.VK_MAP` can bind is in the foreign set. That set
     membership is what makes the two start paths mutually exclusive once a start
     combo may be a bare key (#336) -- the argument the comment in the app makes,
@@ -179,8 +182,13 @@ def vk_down(*vks):
 class _FakeAudio:
     def __init__(self, recording=False):
         self.is_recording = recording
+        self.paused = False
+        self.had_pause = False
+
+    set_paused = ah.AudioRecorder.set_paused   # genuine: two plain attributes
 
     def start_recording(self):
+        self.paused = self.had_pause = False
         self.is_recording = True
         return True
 
@@ -212,6 +220,7 @@ class _FakeApp:
     _stop_prologue = tb.ThoughtborneApp._stop_prologue
     _stop_action = tb.ThoughtborneApp._stop_action
     on_stop_recording_keyboard = tb.ThoughtborneApp.on_stop_recording_keyboard
+    on_pause_recording = tb.ThoughtborneApp.on_pause_recording
     _show = tb.ThoughtborneApp._show
     # #340: _show asks which combos another application holds first, so its real
     # derivation comes along -- on a None manager, the pre-registration state in
@@ -239,6 +248,9 @@ class _FakeApp:
     def start_processing_thread(self, frames, duration, **kwargs):
         self.starts.append(kwargs)
         return True
+
+    def _emit_rec_strip(self, paused=False):
+        pass
 
 
 def tick(app, *vks):
@@ -323,6 +335,20 @@ def test_owned_roundtrip_still_stops_on_trigger_release():
         f"the PTT stop left its configured insert path: {app.starts[-1]}"
 
 
+def test_paused_recording_stays_owned_and_stops_on_release():
+    app = _FakeApp()
+    ptt_start(app)
+    _FakeApp.on_pause_recording(app)
+    tick(app, TRIGGER_VK)      # trigger still held while paused
+    assert app.audio_recorder.paused is True, "the pause key did not pause"
+    assert app._ptt_owns_recording is True, "the pause cost push-to-talk its ownership"
+    tick(app)                  # release -> the tail starts
+    tick(app)                  # tail met -> STOP
+    assert not app.audio_recorder.is_recording, \
+        "the trigger release no longer stops a paused recording"
+    assert len(app.starts) == 1, app.starts
+
+
 def test_every_bindable_key_is_foreign_to_the_gesture():
     # What the exclusivity of the two start paths rests on since #336: a start
     # combo being physically down vetoes the gesture because its KEY is foreign.
@@ -335,6 +361,7 @@ CASES = [
     test_foreign_stop_releases_ownership_and_spares_the_next_recording,
     test_immediate_regesture_after_a_foreign_stop_records_again,
     test_owned_roundtrip_still_stops_on_trigger_release,
+    test_paused_recording_stays_owned_and_stops_on_release,
     test_every_bindable_key_is_foreign_to_the_gesture,
 ]
 

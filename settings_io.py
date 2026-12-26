@@ -1065,7 +1065,7 @@ def decode_key_event(state_bits: int, keycode: int):
 # (cancel / send / switch engine), CTRL+ALT the rare/technical one (deliver without
 # insert / via typing). Housekeeping (open_history / open_settings /
 # test_transcription / exit_program) is kept identical to the shipped Ctrl+Alt scheme so switching preset
-# means no relearning. Bare f8 is intentionally left unassigned -- reserved for a
+# means no relearning; so is pause_recording (#350) -- the F9 family is full. Bare f8 is intentionally left unassigned -- reserved for a
 # future push-to-talk hold key.
 PRESET_FKEYS = {   # keys in the canonical DEFAULT_HOTKEYS order (D-019)
     "start_recording": "f9",
@@ -1074,6 +1074,7 @@ PRESET_FKEYS = {   # keys in the canonical DEFAULT_HOTKEYS order (D-019)
     "stop_recording_no_insert": "ctrl+alt+f9",
     "stop_recording_keyboard": "ctrl+alt+f10",
     "cancel_recording": "ctrl+f9",
+    "pause_recording": "ctrl+alt+p",
     "retry_last_failed": "shift+f8",
     "switch_api": "ctrl+f8",
     "open_history": "ctrl+alt+6",

@@ -16,8 +16,9 @@ What each rendered block is checked for:
      is ASCII.
   3. ansi=True: every non-ASCII glyph is in the CP437 safe set.
   4. red (SGR 31) appears only in error renderings.
-  5. KEYS grid anchored at columns 24/46 and reading W A D / Y H X / R L 6 /
-     G T 4, beneath the headers of #276 (the shared Ctrl+Alt lead, and the MODEL
+  5. KEYS grid anchored at columns 2/24/46 and reading W A D / Y H X / P R L /
+     6 G T / 4 -- full rows, a shorter last one on the same anchors, quit closing
+     it -- beneath the headers of #276 (the shared Ctrl+Alt lead, and the MODEL
      header in the SWITCHED panel's one form); OK/WAITING seq block at column 41.
      Every key fixture is built from config.DEFAULT_HOTKEYS with the app's own
      helpers (D-019), so no copy of the canonical action order lives here.
@@ -34,7 +35,7 @@ What each rendered block is checked for:
      leave 70 cells.
   9. the app <-> fixture seam in both directions (#299): every parameter the app
      hands a renderer is one the fixtures render, every parameter the fixtures
-     set is one the app passes (#295), and both sides name the same stop actions.
+     set is one the app passes (#295), and both sides name the same strip actions.
  10. pass-through (#299): a parameter the stress tables classify as visible must
      show its value in the rendering -- a surface can go silent (#281) with every
      framed line still exactly 70 cells wide. A flag has the other failure: it
@@ -44,6 +45,9 @@ What each rendered block is checked for:
      wordmark, the token dim and flush with its right edge, dropped whole --
      never shortened -- when it is over budget or carries a character outside
      [A-Za-z0-9.+_-].
+ 12. the paused recording strip (#350): the running one with exactly its header
+     line changed, bold yellow, under every scheme -- so it still names the key
+     that resumes.
 """
 import ast
 import functools
@@ -189,7 +193,7 @@ KEY_PREFIX = format_combo(_prefix) if _prefix else None
 # Which actions a box shows -- sets, deliberately: pairs_for supplies the order.
 REC_ACTIONS = {"stop_recording_clipboard", "stop_recording_send",
                "stop_recording_no_insert", "stop_recording_keyboard",
-               "cancel_recording"}
+               "cancel_recording", "pause_recording"}
 WAIT_ACTIONS = {"stop_recording_clipboard", "stop_recording_keyboard"}
 REC_STOPS = pairs_for(DEFAULT_HOTKEYS, REC_ACTIONS)
 WAIT_STOPS = pairs_for(DEFAULT_HOTKEYS, WAIT_ACTIONS)
@@ -279,6 +283,7 @@ def check_logo_state():
 
     strips = [
         ("rec", u.render_rec_strip, dict(stops=REC_STOPS)),
+        ("rec/paused", u.render_rec_strip, dict(stops=REC_STOPS, paused=True)),
         ("ok", u.render_ok_strip, dict(seq=12, chars=184, sent=False,
                                        model_label="Soniox Live", footer=FOOTER)),
         ("waiting", u.render_waiting_strip, dict(seq=12, chars=184, stops=WAIT_STOPS)),
@@ -361,6 +366,7 @@ def check_accent_state():
     model, lu = "Soniox Live", lineup_for(DEFAULT_API)
     others = [
         u.render_rec_strip(REC_STOPS, ansi=True),
+        u.render_rec_strip(REC_STOPS, paused=True, ansi=True),
         u.render_ok_strip(12, 184, False, model, FOOTER, ansi=True),
         u.render_waiting_strip(12, 184, WAIT_STOPS, ansi=True),
         u.render_transcription_failed(12, model, FFOOTER, ansi=True),
@@ -523,6 +529,7 @@ def check_ctrl_alt_counts():
             lineup_keyed(None, set()), keys=pairs_lost(PAIRS, LOST_ONE),
             guidance=GUIDANCE, keys_inactive=True), 3),
         ("rec", u.render_rec_strip(REC_STOPS, ansi=True), 1),
+        ("rec/paused", u.render_rec_strip(REC_STOPS, paused=True, ansi=True), 1),
         ("ok", u.render_ok_strip(12, 184, False, model, FOOTER,
                                  ansi=True), 1),
         ("ok/typing", u.render_ok_strip(12, 184, False, model, FOOTER,
@@ -591,8 +598,8 @@ def check_shortfall_masthead():
     Measured as the DIFFERENCE against the normal masthead, which is the whole
     claim of the design: exactly two lines may change -- the verdict in READY's
     place and the one grid cell -- so the lead header, the three-column geometry,
-    the anchors and the eleven surviving keys are all pinned as unchanged without
-    a second copy of any of them living here."""
+    the anchors and the surviving keys are all pinned as unchanged without a
+    second copy of any of them living here."""
     lu = lineup_for(DEFAULT_API)
     normal = [strip(ln) for ln in _masthead_with(lu)]
     short_lines = _masthead_with(lu, keys=pairs_lost(PAIRS, LOST_ONE),
@@ -720,8 +727,8 @@ def check_glyph_on_strips():
     Framed, plain-twinned and charset-checked on each, since the glyph is the one
     non-CP437 character the renderer emits."""
     fixtures = [
-        # one stop lost: the lead survives on the ten living combos, the flow
-        # line carries the placeholder in its cell
+        # one stop lost: the lead survives on the living combos, the flow line
+        # carries the placeholder in its cell
         ("rec/lost", u.render_rec_strip, dict(stops=pairs_lost(REC_STOPS, LOST_ONE))),
         # both of this strip's stops lost: nothing is left to derive a lead from,
         # so it falls back to the cell form with two placeholders
@@ -1061,11 +1068,13 @@ def check_grid_schemes():
     two columns each, aligned, framed at full width, nothing truncated."""
     lineup = lineup_for(DEFAULT_API)
 
-    def grid_for(name, scheme, expect_rows=6, columns=2):
+    def grid_for(name, scheme, columns=2):
         """Render a whole masthead on `scheme` (framed, both ansi states, twin),
-        then return its grid rows -- asserting the row count and that every row
-        puts its cells at the same columns: the uniform cell width, read off the
-        render rather than restated from the formula. READY line and MODEL header
+        then return its grid rows -- asserting that every action has its cell and
+        that every row puts its cells at the same columns: the uniform cell
+        width, read off the render rather than restated from the formula. Only
+        the last row may be shorter, by exactly what the action count leaves
+        over, and it too starts at the first column. READY line and MODEL header
         come from the same scheme, so (d) is also the width check for the widest
         headers a legal scheme can produce."""
         pairs = pairs_for(scheme)
@@ -1077,11 +1086,13 @@ def check_grid_schemes():
             check_block(name, u.render_masthead(ansi=ansi, **kw), ansi=ansi)
         twin(name, u.render_masthead, **kw)
         rows = u._keys_grid_lines(pairs, u._display_prefix([c for _, c in pairs]), True)
-        if len(rows) != expect_rows:
-            _record(f"{name}: {len(rows)} grid rows, expected {expect_rows}")
-        starts = {tuple(_cell_columns(r)) for r in rows}
-        if starts != {tuple(_cell_columns(rows[0]))} or len(_cell_columns(rows[0])) != columns:
-            _record(f"{name}: cells not aligned in {columns} columns: {sorted(starts)}")
+        starts = [_cell_columns(r) for r in rows]
+        want = [starts[0][:len(pairs[i:i + columns])]
+                for i in range(0, len(pairs), columns)]
+        if len(rows) != len(want):
+            _record(f"{name}: {len(rows)} grid rows, expected {len(want)}")
+        if starts != want or len(starts[0]) != columns:
+            _record(f"{name}: cells not aligned in {columns} columns: {starts}")
         return rows
 
     # (a) the settings app's F-keys preset: mixed prefixes, every combo within
@@ -1096,7 +1107,7 @@ def check_grid_schemes():
     if u.ELLIPSIS in joined or "Ctrl+Alt+W" in joined:
         _record(f"grid/f9-override: unexpected shortening or a stale key: {joined!r}")
 
-    # (c) three modifiers on eleven actions, one bare key: no lead, and every
+    # (c) three modifiers on all actions but one bare key: no lead, and every
     #     16-cell combo shortens -- with only the key token bold ([...] is a
     #     renderer artifact, not part of the key).
     three = {n: ("f9" if n == "start_recording"
@@ -1118,12 +1129,12 @@ def check_grid_schemes():
     if u.ELLIPSIS in strip("".join(rows)):
         _record("grid/four-modifier-lead: shortened a bare key under a lead")
 
-    # (e) all of Ctrl+Alt+F1..F12: one lead, but 3-cell bare keys -> two columns,
-    #     not three (the column count follows the geometry, not the lead).
+    # (e) Ctrl+Alt+F1 upwards, one per action: one lead, but 3-cell bare keys ->
+    #     two columns, not three (the column count follows the geometry, not the lead).
     rows = grid_for("grid/fkeys-under-lead",
                     {n: f"ctrl+alt+f{i + 1}" for i, n in enumerate(DEFAULT_HOTKEYS)})
     joined = strip("".join(rows))
-    if "Ctrl+Alt" in joined or "F12" not in joined:
+    if "Ctrl+Alt" in joined or f"F{len(DEFAULT_HOTKEYS)}" not in joined:
         _record(f"grid/fkeys-under-lead: keys are not bare under the lead: {joined!r}")
 
 
@@ -1134,7 +1145,7 @@ def check_strip_pairs():
     old code showed the same wrong key three times), and the width fallback."""
     rec = [strip(ln) for ln in u.render_rec_strip(REC_STOPS, ansi=True)]
     want = ["  Ctrl+Alt +  A paste   D paste+Enter   Y keep only",
-            "              H type   X cancel"]
+            "              H type   X cancel   P pause/resume"]
     got = [ln[1:-1].rstrip() for ln in rec[3:5]]   # the two key lines
     if got != want:
         _record(f"rec strip: {got!r} != the canonical {want!r}")
@@ -1155,7 +1166,7 @@ def check_strip_pairs():
         _record(f"rec/fkeys-preset: {len(tokens)} key tokens for {len(stops)} keys")
     if len(set(tokens)) != len(tokens):
         _record(f"rec/fkeys-preset: two keys render the same token: {tokens}")
-    # top border, headroom, REC head, 3 cell rows for 5 keys, bottom border
+    # top border, headroom, REC head, 3 cell rows for 6 keys, bottom border
     if len(lines) != 7:
         _record(f"rec/fkeys-preset: {len(lines)} lines, expected 7 (3 cell rows)")
     # [...] may only ever stand in a key column, i.e. immediately before a token.
@@ -1163,9 +1174,9 @@ def check_strip_pairs():
     if joined.count(u.ELLIPSIS) != joined.count(f"{u.ELLIPSIS}+\x1b[1m"):
         _record("rec/fkeys-preset: an ELLIPSIS outside a key column")
 
-    # The flow line does not fit: a four-modifier lead plus wide keys. Unreachable
-    # with canonical combos and today's words (widest real case: 67 of 68 cells),
-    # so the fixture is synthetic -- the renderer measures, it never parses.
+    # The flow line does not fit: a four-modifier lead plus wide keys. A config can
+    # reach this since #325 (NumDec under that lead); the fixture stays synthetic,
+    # with keys no table knows -- the renderer measures, it never parses.
     wide = [(n, "Ctrl+Alt+Shift+Win+F24" + str(i))
             for i, (n, _) in enumerate(REC_STOPS)]
     lines = u.render_rec_strip(wide, ansi=True)
@@ -1176,6 +1187,31 @@ def check_strip_pairs():
         _record("rec/lead-too-wide: rendered a flow line that does not fit the frame")
     if not all(t.startswith("F24") for t in _bold_tokens(lines)):
         _record(f"rec/lead-too-wide: expected [...]-shortened keys, got {_bold_tokens(lines)}")
+
+
+def check_paused_strip():
+    """The paused recording strip (#350, D-034), measured as the DIFFERENCE against
+    the running one, as check_shortfall_masthead does for its masthead: exactly the
+    header line changes. The key list is therefore the one pinned above, the key
+    that resumes included. The header is pinned as a value: it is the only thing
+    telling a user that what they say now is not kept."""
+    for sname, scheme in FOOTER_SCHEMES.items():
+        stops = pairs_for(scheme, REC_ACTIONS)
+        running = u.render_rec_strip(stops, ansi=True)
+        paused = u.render_rec_strip(stops, paused=True, ansi=True)
+        diffs = [i for i, (a, b) in enumerate(zip(running, paused)) if a != b]
+        if len(running) != len(paused) or diffs != [2]:   # border, headroom, header
+            _record(f"rec/paused [{sname}]: lines {diffs} differ from the running "
+                    f"strip ({len(paused)} vs {len(running)} lines), expected only "
+                    f"the header")
+            continue
+        head = paused[2]
+        if strip(head)[1:-1].rstrip() != "  PAUSED  nothing is being recorded":
+            _record(f"rec/paused [{sname}]: header reads {strip(head)!r}")
+        if (f"\x1b[{u.BOLD};{u.YELLOW}mPAUSED\x1b[0m" not in head
+                or head.count("\x1b") != 2):       # the tag's open + reset, nothing else
+            _record(f"rec/paused [{sname}]: the PAUSED tag alone must be styled, bold "
+                    f"yellow: {head!r}")
 
 
 # ---- D-019 the footers and panels under rebound schemes (#277) --------------
@@ -1261,10 +1297,13 @@ def check_footer_schemes():
                   retry_key=r), []),
             ("waiting", "waiting", u.render_waiting_strip,
              dict(seq=12, chars=184, stops=stops), [stops]),
-            # REC renders the shared key-line helper with a 3/2 split, so the
+            # REC renders the shared key-line helper with a 3/3 split, so the
             # generic key-list check below (which builds the one-line form) does
-            # not apply -- its key tokens are pinned in check_strip_pairs.
+            # not apply -- its key tokens are pinned in check_strip_pairs, and the
+            # paused form's as equal to them in check_paused_strip.
             ("rec", "rec", u.render_rec_strip, dict(stops=rec_stops), []),
+            ("rec/paused", "rec/paused", u.render_rec_strip,
+             dict(stops=rec_stops, paused=True), []),
         ]
         for reason in (None, *u._REASON_LINES):
             surfaces.append((f"failed/{reason}", "transcription_failed",
@@ -1505,7 +1544,7 @@ def check_app_derives_no_key():
 # dicts and the stress sweep builds its arguments from the tables below.
 _FIXTURE_ARGS = {}
 _UNWRAPPED = {}
-# The stop actions each strip offers, as the app spells them out at its call
+# The actions each strip offers, as the app spells them out at its call
 # sites -- against REC_ACTIONS/WAIT_ACTIONS above, which is what the ladder
 # renders. Two copies of one set: exactly the shape #295 had for the footer
 # before #290 moved FOOTER_ACTIONS into console_ui and left both sides reading
@@ -1645,18 +1684,18 @@ def check_app_call_sites():
 # ---- D-019 the stress check: no framed line ever leaves 70 cells (#277) ------
 _MODS = [n for n, _ in hp._CANONICAL_MODIFIERS]
 _STRESS_PREFIXES = [_MODS[:i] for i in range(len(_MODS) + 1)]
-# 12 one-cell keys, the AltGr letters left out for the same reason pause and
-# scrolllock are below: ctrl+alt+e is rejected at validation (D-030), so a
-# scheme built on it would measure the guarantee against something no config
-# can hold.
+# One one-cell key per action, the AltGr letters left out for the same reason
+# pause and scrolllock are below: ctrl+alt+e is rejected at validation (D-030),
+# so a scheme built on it would measure the guarantee against something no config
+# can hold -- as would two actions sharing a key, hence one per action.
 _NARROW_KEYS = [chr(ord("a") + i) for i in range(26)
-                if chr(ord("a") + i) not in hp._ALTGR_DE][:12]
-# The 12 display-widest static keys, derived rather than listed (#325) -- minus
-# pause and scrolllock, so the sweep only renders schemes a legal config can
+                if chr(ord("a") + i) not in hp._ALTGR_DE][:len(DEFAULT_HOTKEYS)]
+# As many of the display-widest static keys, derived rather than listed (#325) --
+# minus pause and scrolllock, so the sweep only renders schemes a legal config can
 # hold (ctrl+...+pause is rejected at validation: hp.combo_rejection_reason).
 # Width is measured on the DISPLAY name, since that is what a surface renders.
 _WIDE_KEYS = sorted((t for t in hp.VK_MAP if t not in hp._CTRL_SHIFTED_KEYS),
-                    key=lambda t: (-len(format_combo(t)), t))[:12]
+                    key=lambda t: (-len(format_combo(t)), t))[:len(DEFAULT_HOTKEYS)]
 
 
 def _widest_legal_display(token):
@@ -1690,6 +1729,7 @@ _STRESS_PAIRS = {"keys": None, "stops": REC_ACTIONS, "lost": LOST_TWO}
 _STRESS_SWEEP = {"reason": (None, *u._REASON_LINES), "inconclusive": (False, True),
                  "hotkeys_ok": (False, True), "clean_exit": (False, True),
                  "sent": (False, True), "mode": (None, "typing"),
+                 "paused": (False, True),
                  # Both noapi shapes. The non-empty rung is the one a started app
                  # can still reach since #200 (an all-keys-missing start returns to
                  # the shop window), and the only one with a line for the zone.
@@ -1745,14 +1785,15 @@ _STRESS_OVERRIDE = {   # where one parameter name means two different things
 # (`with_wordmark: False`, load-bearing here, since the wordmark's plain twin
 # collapses to a different line count), which has no row to carry the token.
 # check_masthead_layout pins that one instead, on the column it must end on.
-# Three more are deliberate and all of one shape: `render_recovered_panel`'s
-# `clean_exit` and `hotkeys_ok`, and `render_ok_strip`'s `sent`. A flag never
-# puts a value on a surface -- it picks one of two renderings, both of them
-# true -- so an entry here could only assert that the word `False` reaches the
+# Four more are deliberate and all of one shape: `render_recovered_panel`'s
+# `clean_exit` and `hotkeys_ok`, `render_rec_strip`'s `paused`, and
+# `render_ok_strip`'s `sent`. A flag never puts a value on a surface -- it
+# picks one of two renderings, both of them true -- so an entry here could only assert that the word `False` reaches the
 # screen. What a flag owes its surface is that its two branches differ at all,
 # which is check_failed_reason_block's shape (`inconclusive`, asserted both
 # ways). _STRESS_BRANCHING below makes that assertion for the two RECOVERED
-# flags (#311); `sent` stays uncovered, by the decision recorded there.
+# flags (#311) and for `paused` (#350); `sent` stays uncovered, by the decision
+# recorded there.
 _STRESS_VISIBLE = {
     ("render_insert_failed", "seq"), ("render_transcription_failed", "seq"),
     ("render_waiting_strip", "seq"), ("render_waiting_strip", "chars"),
@@ -1940,13 +1981,16 @@ def _stress_widths(name, fn, kw):
 # every clean rescue would claim a hard kill, and the panel would say "once
 # hotkeys work" while they are working. The RECOVERED panel is rare and shows up
 # when something already went wrong, so nobody holds it against a remembered
-# baseline; that is the ladder's job. `render_ok_strip`'s `sent` is left out by
-# decision, not by oversight (#311): the OK strip is on screen dozens of times a
+# baseline; that is the ladder's job. The recording strip's `paused` (#350) is in
+# for what its loss would cost: a paused strip reading REC invites a dictation
+# that is thrown away. `render_ok_strip`'s `sent` is left out by decision, not by
+# oversight (#311): the OK strip is on screen dozens of times a
 # day, so a missing `+ sent` is something a person cannot miss -- and this lane
 # guards what a person cannot see.
 _STRESS_BRANCHING = {
     ("render_recovered_panel", "clean_exit"),
     ("render_recovered_panel", "hotkeys_ok"),
+    ("render_rec_strip", "paused"),
 }
 
 
@@ -2246,6 +2290,7 @@ def main():
             switch_key=SWITCH, start_key=START, with_wordmark=False))
 
         run("rec", u.render_rec_strip, dict(stops=REC_STOPS))
+        run("rec/paused", u.render_rec_strip, dict(stops=REC_STOPS, paused=True))
         run("cancelled", u.render_cancelled_strip, {})
         run("saved", u.render_saved_strip, dict(duration=12.3, retry_key=RETRY))
         run("hotkeys_failed", u.render_hotkeys_failed, {})
@@ -2353,6 +2398,7 @@ def main():
          history_path=PATHS[1] + r"\history", switch_key=SWITCH,
          start_key=START, with_wordmark=False)
     twin("rec", u.render_rec_strip, stops=REC_STOPS)
+    twin("rec/paused", u.render_rec_strip, stops=REC_STOPS, paused=True)
     twin("waiting", u.render_waiting_strip, seq=12, chars=184, stops=WAIT_STOPS)
     twin("ok", u.render_ok_strip, seq=12, chars=184, sent=False,
          model_label="Groq Whisper Large v3", footer=FOOTER)
@@ -2387,22 +2433,27 @@ def main():
          other_failures=[], env_dir=PATHS[1])
 
     # ---- grid + seq column anchors (default config) --------------------------
+    # D-019 reading order, pinned at the anchors: rows of three, the last one
+    # holding what is left over. The rows together pin the sequence, the row count
+    # and that no action is missing; a short row leaves its unused anchors empty.
     grid = u._keys_grid_lines(PAIRS, KEY_PREFIX, True)
-    if len(grid) != 4:
-        _record(f"KEYS grid: expected 4 rows (3+3+3+3), got {len(grid)}")
-    for i in range(len(grid)):
-        content = strip(grid[i])[1:-1]   # drop the ║ borders -> cells at cols 2/24/46
-        if content[24] == " " or content[46] == " ":
-            _record(f"KEYS grid row {i} anchor 24/46 broken: {content!r}")
-    # D-019 reading order, pinned at the anchors: W A D / Y H X / R L 6 / G T 4.
-    for i, want in enumerate(("WAD", "YHX", "RL6", "GT4")):
-        content = strip(grid[i])[1:-1]
-        got = content[2] + content[24] + content[46]
+    order, anchors = ("WAD", "YHX", "PRL", "6GT", "4"), (2, 24, 46)
+    if len(grid) != len(order):
+        _record(f"KEYS grid: expected {len(order)} rows, got {len(grid)}")
+    for i, (row, want) in enumerate(zip(grid, order)):
+        content = strip(row)[1:-1]       # drop the ║ borders -> cells at cols 2/24/46
+        cols = tuple(c - 1 for c in _cell_columns(row))      # same: border off
+        if cols != anchors[:len(want)]:
+            _record(f"KEYS grid row {i}: cells at {cols}, expected "
+                    f"{anchors[:len(want)]}: {content!r}")
+        got = "".join(content[c] for c in anchors).rstrip()
         if got != want:
             _record(f"KEYS grid row {i} reads {got!r}, expected {want!r}: {content!r}")
-    last = strip(grid[-1])[1:-1]         # bottom row: 4 quit at col 46
-    if "quit" not in last or last[46] != "4":
-        _record(f"KEYS grid: '4 quit' not bottom-right: {last!r}")
+    # quit closes the grid (D-019: the rare things last, quit after all of them) --
+    # the very last cell, wherever the action count puts it.
+    last = strip(grid[-1])[1:-1]
+    if not last.rstrip().endswith("  4  quit"):
+        _record(f"KEYS grid: '4 quit' does not close the grid: {last!r}")
     ok = u.render_ok_strip(12, 184, False, "Soniox Live", FOOTER,
                            ansi=True)
     row1 = strip(ok[2])   # top border, +1 headroom line, then the OK row (#109 fold-in)
@@ -2431,6 +2482,7 @@ def main():
     # (the key tables and cell geometry ran first, above)
     check_grid_schemes()
     check_strip_pairs()
+    check_paused_strip()
 
     # ---- D-019 the footers and panels, the app half, the width stress (#277) -
     check_footer_schemes()

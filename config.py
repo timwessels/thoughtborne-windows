@@ -1393,6 +1393,7 @@ DEFAULT_HOTKEYS = {
     'stop_recording_no_insert': 'ctrl+alt+y',  # Y = Stop & process only (insert later) - NEW!
     'stop_recording_keyboard': 'ctrl+alt+h',   # H = Stop & insert (keyboard typing)
     'cancel_recording': 'ctrl+alt+x',          # X = Cancel recording
+    'pause_recording': 'ctrl+alt+p',           # P = Pause / resume the running recording (#350, D-034)
     'retry_last_failed': 'ctrl+alt+r',         # R = Retry last FAILED transcription
     'switch_api': 'ctrl+alt+l',                # L = Cycle transcription APIs
     'open_history': 'ctrl+alt+6',              # 6 = Open the history folder in Explorer (#50)

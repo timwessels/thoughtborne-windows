@@ -113,13 +113,14 @@ ACTIVE_STRIP_HEADER = "THOUGHTBORNE"   # None | "THOUGHTBORNE" (optionally a gly
 # ---- key copy, keyed by action name (#274) ---------------------------------
 # console_ui imports nothing from the project: that these keys match
 # config.DEFAULT_HOTKEYS is pinned by test_console_ui, not by an import.
-KEY_LABELS = {   # the KEYS grid; exactly the twelve action names
+KEY_LABELS = {   # the KEYS grid; exactly the action names
     "start_recording": "start recording",
     "stop_recording_clipboard": "stop, paste",
     "stop_recording_send": "stop, paste+Enter",
     "stop_recording_no_insert": "stop, keep only",
     "stop_recording_keyboard": "stop, type text",
     "cancel_recording": "cancel recording",
+    "pause_recording": "pause / resume",
     "retry_last_failed": "retry last failed",
     "switch_api": "switch model",
     "open_history": "open history",
@@ -134,6 +135,7 @@ KEY_WORDS = {    # strips and footers, short form
     "stop_recording_no_insert": "keep only",
     "stop_recording_keyboard": "type",
     "cancel_recording": "cancel",
+    "pause_recording": "pause/resume",
     "retry_last_failed": "retry",
     "switch_api": "model",
     "open_history": "history",
@@ -142,8 +144,8 @@ KEY_WORDS = {    # strips and footers, short form
 # The four actions the footer lists, in the #115 reading order (record .
 # history/retry . model . quit) -- deliberately NOT the canonical D-019 order:
 # the footer line reads as a sentence, not a grid, and has read that way since
-# #115. It selects four actions by name; it is not a second copy of the twelve-
-# action order. The app supplies the combos for these names (D-019, #290).
+# #115. It selects four actions by name; it is not a second copy of the action
+# order. The app supplies the combos for these names (D-019, #290).
 FOOTER_ACTIONS = ("start_recording", "open_history", "switch_api", "exit_program")
 FOOTER_ACTIONS_RETRY = ("start_recording", "retry_last_failed", "switch_api",
                         "exit_program")
@@ -431,7 +433,7 @@ def _key_lines(pairs, emit, ansi, split=None):
     it fits the frame, aligned cells with full combos otherwise. pairs:
     [(action_name, display_combo)] in the order the list reads, words from
     KEY_WORDS. `split` breaks the flow form after that many cells and puts the
-    rest on a continuation line indented to the lead's width (the REC strip's 3/2
+    rest on a continuation line indented to the lead's width (the REC strip's 3/3
     reading rhythm) -- the helper knows only "break after n cells", nothing about
     that strip; None keeps the list on one line. EVERY flow line is measured, so a
     split whose second line would not fit falls back together with the first. The
@@ -479,7 +481,7 @@ def render_masthead(lineup, keys, history_path,
                     guidance=None, with_wordmark=True, logo_lines=None,
                     pinned_default=None, version=None, keys_inactive=False,
                     *, ansi):
-    """`keys`: the twelve (action_name, display_combo) pairs in canonical order;
+    """`keys`: every (action_name, display_combo) pair in canonical order;
     the shared lead of exactly those combos heads the KEYS zone and its grid
     (D-019, #276). `switch_key` and `start_key` are full display combos -- the
     form the switched panels have always taken. `version` is the finished display
@@ -636,9 +638,12 @@ def _strip_row1_seq(left_segs, seq, chars):
     return left_segs + [(" " * pad + right, ())]
 
 
-def render_rec_strip(stops, *, ansi):
-    """stops: the five (action_name, display_combo) stop pairs in canonical order
-    (paste, paste+Enter, keep only, type, cancel). The #115 key list in a 3/2
+def render_rec_strip(stops, *, paused=False, ansi):
+    """stops: the six (action_name, display_combo) pairs a running recording
+    answers to, in canonical order (paste, paste+Enter, keep only, type, cancel,
+    pause/resume). `paused` switches the header to the paused form (#350, D-034)
+    -- yellow like REC, never red; the key list is the same in both, so the
+    paused strip names the key that resumes. The #115 key list in a 3/3
     split -- the strip's own reading rhythm, hence an argument to _key_lines and
     not a second copy of the flow-or-cells rule. Since #325 widened the key set,
     the cell fallback is reachable in configuration: a long lead over a wide key
@@ -647,7 +652,9 @@ def render_rec_strip(stops, *, ansi):
     combos, `[...]`-shortened, inside the frame."""
     return [
         *_strip_open(ansi),
-        sline([("  ", ()), ("REC", (BOLD, YELLOW)), ("  recording...", ())], ansi),
+        sline([("  ", ()), ("PAUSED", (BOLD, YELLOW)),
+               ("  nothing is being recorded", ())] if paused else
+              [("  ", ()), ("REC", (BOLD, YELLOW)), ("  recording...", ())], ansi),
         *_key_lines(stops, sline, ansi, split=3),
         sbot(ansi),
     ]

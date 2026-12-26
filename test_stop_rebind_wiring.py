@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Wiring tests for the rebind-aware insert guard, mis-trigger net and stop
-debounce (#152).
+debounce (#152), and for the pause of a running recording (#350).
 
     python3 test_stop_rebind_wiring.py    # verify, exit non-zero on failure
 
@@ -44,11 +44,21 @@ What it pins:
     second press delivers what that action's own key delivers -- measured against
     a direct press of it -- and the third starts again, while the mis-trigger net
     still outranks the toggle and an unconfigured toggle changes nothing.
+  - The pause (#350, D-034): its key toggles a running recording and does nothing
+    outside one; the start key resumes a paused recording, but yields to the
+    mis-trigger net and to a toggle pair as it always did; stop keys and cancel
+    act from a pause as from a running recording. The first pause ends a Soniox
+    Live session, once, and every one of the five stop flows then hands the
+    worker the Soniox file transcriber, while a file engine's handover does not
+    change. What a pause does to the captured audio is test_audio_stall.py's.
   - The two FILE_ONLY log lines that used to name shipped keys now name the
     effective combos (D-019).
   - A static guard that no literal `wait_for_keys=['...']` / `trigger_keys=['...']`
-    can come back unnoticed.
+    can come back unnoticed, and one that the callback table the app registers
+    from covers exactly the actions of DEFAULT_HOTKEYS (#350): the app indexes it
+    per action, so a missing entry would first show as a crash at a Windows start.
 """
+import ast
 import contextlib
 import ctypes
 import inspect
@@ -231,13 +241,19 @@ def captured_logs():
 class _FakeAudio:
     def __init__(self, recording):
         self.is_recording = recording
+        self.paused = False
+        self.had_pause = False
         self.cancelled = False
         # A recognizable object rather than None, so the handover assertions can
         # ask for identity: a stop flow that drops `sidecar` would hand the
         # worker None and read as working (#330).
         self.sidecar_handle = object()
 
+    # The genuine setter: two plain attributes, nothing that needs a device.
+    set_paused = ah.AudioRecorder.set_paused
+
     def start_recording(self):
+        self.paused = self.had_pause = False
         self.is_recording = True
         return True
 
@@ -280,6 +296,25 @@ class _FakeTranscriber:
         return ""
 
 
+class _FakeLive(_FakeTranscriber):
+    """A live engine whose session starts are counted, and whose session end can
+    look at the app (`on_cancel`)."""
+    is_live = True
+
+    def __init__(self):
+        self.sessions = 0
+        self.cancels = 0
+        self.on_cancel = lambda: None
+
+    def start_session(self):
+        self.sessions += 1
+        return True
+
+    def cancel_session(self):
+        self.cancels += 1
+        self.on_cancel()
+
+
 class _FakeApp:
     """The collaborator surface the real callbacks touch. The methods under test
     are the genuine ThoughtborneApp ones, bound as class attributes."""
@@ -295,6 +330,11 @@ class _FakeApp:
     _handle_mistrigger_during_recording = tb.ThoughtborneApp._handle_mistrigger_during_recording
     _stop_handlers = tb.ThoughtborneApp._stop_handlers
     on_start_recording = tb.ThoughtborneApp.on_start_recording
+    on_pause_recording = tb.ThoughtborneApp.on_pause_recording
+    _resume_recording = tb.ThoughtborneApp._resume_recording
+    _emit_rec_strip = tb.ThoughtborneApp._emit_rec_strip
+    _pairs = tb.ThoughtborneApp._pairs
+    _soniox_file_transcriber = tb.ThoughtborneApp._soniox_file_transcriber
     _stop_prologue = tb.ThoughtborneApp._stop_prologue
     _stop_action = tb.ThoughtborneApp._stop_action
     on_stop_recording_keyboard = tb.ThoughtborneApp.on_stop_recording_keyboard
@@ -312,6 +352,10 @@ class _FakeApp:
         self.output_manager = _FakeOutput()
         self.transcriber = _FakeTranscriber()
         self._active_live_transcriber = None
+        # Pre-seeded, so the getter's lazy init never builds a real engine; an
+        # object of its own, so a handover can be asked for by identity.
+        self._fallback_init_lock = threading.Lock()
+        self._fallback_async = _FakeTranscriber()
         # What the start half of on_start_recording reads: a live recording loop
         # with a fresh tick, so the #128 wedge guard lets the start through.
         self._keyless = False
@@ -323,6 +367,7 @@ class _FakeApp:
         self._last_failed_lock = threading.Lock()
         self._last_failed = None
         self.starts = []   # start_processing_thread kwargs, in call order
+        self.blocks = []   # the block builders handed to _emit_block, in call order
 
     @property
     def inserts(self):
@@ -334,8 +379,8 @@ class _FakeApp:
         self.starts.append(kwargs)
         return True
 
-    def _emit_block(self, *a, **k):
-        pass
+    def _emit_block(self, _kind, build):
+        self.blocks.append(build)
 
     def _ticker(self, *a, **k):
         pass
@@ -353,6 +398,22 @@ def _stop(app, action):
      'stop_recording_clipboard': _FakeApp.on_stop_recording_clipboard,
      'stop_recording_send': _FakeApp.on_stop_recording_send,
      'stop_recording_no_insert': _FakeApp.on_stop_recording_no_insert}[action](app)
+
+
+def _rec_strips(app):
+    """The recording strips `app` emitted so far, as their `paused` flags. The
+    builders run against a recorder in place of the real renderer: what is under
+    test here is which form the app asks for, not how the console draws it."""
+    flags = []
+    previous = tb.console_ui.render_rec_strip
+    tb.console_ui.render_rec_strip = \
+        lambda stops, *, paused=False, ansi: flags.append(paused)
+    try:
+        for build in app.blocks:
+            build(False)
+    finally:
+        tb.console_ui.render_rec_strip = previous
+    return flags
 
 
 def _ptt_kwargs(insert_mode):
@@ -769,6 +830,179 @@ def test_no_toggle_second_press_still_ignored():
 
 
 # ======================================================================
+# The pause (#350, D-034)
+# ======================================================================
+
+_STOP_ACTIONS = ('stop_recording_clipboard', 'stop_recording_send',
+                 'stop_recording_no_insert', 'stop_recording_keyboard')
+
+
+def _recording_with(transcriber):
+    """An app whose recording was started by the real start callback on
+    `transcriber`, so a live engine comes with the session it opened."""
+    app = _FakeApp()
+    app.transcriber = transcriber
+    _FakeApp.on_start_recording(app)
+    return app
+
+
+def _delivery(app):
+    """What the last stop handed the worker, minus the two objects that belong
+    to the app that produced them."""
+    return {k: v for k, v in app.starts[-1].items()
+            if k not in ('sidecar', 'transcriber_override')}
+
+
+def test_pause_key_does_nothing_outside_a_recording():
+    app = _FakeApp(recording=False)
+    with scheme():
+        _FakeApp.on_pause_recording(app)
+    assert (app.audio_recorder.paused, app.audio_recorder.had_pause) == (False, False), \
+        "a pause outside a recording was remembered"
+    assert app.audio_recorder.is_recording is False
+    assert app.blocks == [] and app.starts == [] and app.inserts == []
+
+
+def test_pause_key_toggles_and_shows_the_strip():
+    app = _FakeApp(recording=True)
+    with scheme():
+        _FakeApp.on_pause_recording(app)
+        assert app.audio_recorder.paused is True, "the pause key did not pause"
+        assert _rec_strips(app) == [True], _rec_strips(app)
+        _FakeApp.on_pause_recording(app)
+        assert app.audio_recorder.paused is False, "the pause key did not resume"
+        assert _rec_strips(app) == [True, False], _rec_strips(app)
+    # One recording throughout, and it stays one that had a pause.
+    assert app.audio_recorder.is_recording is True and app.starts == []
+    assert app.audio_recorder.had_pause is True
+
+
+def test_start_key_resumes_a_paused_recording():
+    with scheme(), pressed('w'):
+        app = _recording_with(_FakeTranscriber())
+        _FakeApp.on_pause_recording(app)
+        _FakeApp.on_start_recording(app)
+        assert app.audio_recorder.paused is False, "the start key did not resume"
+        assert app.audio_recorder.is_recording is True and app.starts == []
+        assert _rec_strips(app) == [False, True, False], _rec_strips(app)
+        # Running again, so the start key is back to meaning nothing.
+        _FakeApp.on_start_recording(app)
+        assert _rec_strips(app) == [False, True, False], _rec_strips(app)
+    # A physically held stop key still names the intended action better: the
+    # mis-trigger net outranks the resume.
+    app = _FakeApp(recording=True)
+    with scheme(), pressed('w', 'd'):
+        _FakeApp.on_pause_recording(app)
+        _FakeApp.on_start_recording(app)
+    assert len(app.starts) == 1 and app.starts[-1]['send_after_insert'] is True, app.starts
+
+
+def test_start_key_in_a_toggle_pair_stops_paused_or_not():
+    # D-029 stays what it is: the shared key ends the recording, with the
+    # partner's own delivery as the measure, and never resumes.
+    with scheme(start_recording='pause', stop_recording_send='pause'), pressed('pause'):
+        reference = _FakeApp(recording=True)
+        _stop(reference, 'stop_recording_send')
+        for paused in (False, True):
+            app = _FakeApp(recording=True)
+            if paused:
+                _FakeApp.on_pause_recording(app)
+            _FakeApp.on_start_recording(app)
+            assert app.audio_recorder.is_recording is False, \
+                f"the toggle key did not stop (paused={paused})"
+            assert _delivery(app) == _delivery(reference), (paused, app.starts)
+
+
+def test_stop_and_cancel_act_from_a_pause_as_from_a_recording():
+    with scheme():
+        for action in _STOP_ACTIONS:
+            running, paused = _FakeApp(recording=True), _FakeApp(recording=True)
+            _FakeApp.on_pause_recording(paused)
+            for app in (running, paused):
+                _stop(app, action)
+            assert paused.audio_recorder.is_recording is False, action
+            assert _delivery(paused) == _delivery(running), (action, paused.starts)
+            assert paused.starts[-1]['sidecar'] is paused.audio_recorder.sidecar_handle, action
+            assert list(paused._stop_insert_debounce) == \
+                list(running._stop_insert_debounce), action
+
+        app = _FakeApp(recording=True)
+        _FakeApp.on_pause_recording(app)
+        _FakeApp.on_cancel_recording(app)
+    assert app.audio_recorder.cancelled is True, "cancel did nothing from a pause"
+    assert app.starts == [] and app.inserts == [], (app.starts, app.inserts)
+
+
+def test_pause_ends_the_live_session_exactly_once():
+    live = _FakeLive()
+    with scheme():
+        app = _recording_with(live)
+        assert app._active_live_transcriber is live and live.sessions == 1
+        # Ending a session can take seconds on the listener thread, so capture
+        # has to be off, and the field clear, by the time it is called.
+        seen = []
+        live.on_cancel = lambda: seen.append((app.audio_recorder.paused,
+                                              app._active_live_transcriber))
+        _FakeApp.on_pause_recording(app)
+        assert seen == [(True, None)], seen
+        assert app._active_live_transcriber is None
+
+        # Resuming opens no second session, and neither the next pause nor a
+        # cancel reaches for the ended one.
+        _FakeApp.on_pause_recording(app)
+        _FakeApp.on_pause_recording(app)
+        _FakeApp.on_cancel_recording(app)
+    assert (live.sessions, live.cancels) == (1, 1), (live.sessions, live.cancels)
+
+
+def test_paused_live_recording_goes_to_the_file_transcriber():
+    # All five stop flows, each without a pause, stopped while paused, and
+    # stopped after a resume.
+    def ptt_stop(app):
+        app._ptt_insert, app._ptt_owns_recording = 'clipboard', True
+        _FakeApp._ptt_stop_and_insert(app)
+
+    flows = {action: (lambda app, action=action: _stop(app, action))
+             for action in _STOP_ACTIONS}
+    flows['push-to-talk'] = ptt_stop
+    with scheme():
+        for name, stop in flows.items():
+            for presses in (0, 1, 2):
+                for engine in (_FakeLive(), _FakeTranscriber()):
+                    app = _recording_with(engine)
+                    for _ in range(presses):
+                        _FakeApp.on_pause_recording(app)
+                    stop(app)
+                    expected = (app._fallback_async if engine.is_live and presses
+                                else engine)
+                    assert app.starts[-1]['transcriber_override'] is expected, \
+                        (name, presses, engine.is_live)
+                    assert app._active_live_transcriber is None, name
+
+
+def test_unavailable_file_transcriber_does_not_cost_the_stop():
+    # The frames are already taken and the worker not yet started, so a failing
+    # constructor must not raise through the stop: the live transcriber goes
+    # along instead and ends in its existing empty-live fallback.
+    def no_key():
+        raise tb.MissingAPIKeyError("SONIOX_API_KEY", "Soniox async transcriber")
+
+    live = _FakeLive()
+    previous = tb.SonioxAsyncTranscriber
+    tb.SonioxAsyncTranscriber = no_key
+    try:
+        with scheme():
+            app = _recording_with(live)
+            app._fallback_async = None      # nothing cached: the getter has to build
+            _FakeApp.on_pause_recording(app)
+            _stop(app, 'stop_recording_clipboard')
+    finally:
+        tb.SonioxAsyncTranscriber = previous
+    assert len(app.starts) == 1, "the stop never reached the worker"
+    assert app.starts[-1]['transcriber_override'] is live, app.starts
+
+
+# ======================================================================
 # The two FILE_ONLY log lines (spec point 4)
 # ======================================================================
 
@@ -799,8 +1033,28 @@ def test_log_lines_name_the_effective_combos():
 
 
 # ======================================================================
-# Static drift guard
+# Static drift guards
 # ======================================================================
+
+def test_callback_table_covers_exactly_the_default_actions():
+    # _register_hotkeys looks its callbacks up by action name, off Windows never.
+    # Each entry is held to its handler as well: they all follow on_<action>, and
+    # a pasted line that kept another action's handler (cancel, say) would
+    # register without a word.
+    tree = ast.parse((Path(__file__).resolve().parent / "thoughtborne.py")
+                     .read_text(encoding="utf-8"))
+    tables = [node.value for func in ast.walk(tree)
+              if isinstance(func, ast.FunctionDef) and func.name == "_register_hotkeys"
+              for node in ast.walk(func)
+              if isinstance(node, ast.Assign)
+              and [ast.unparse(t) for t in node.targets] == ["callbacks"]]
+    assert len(tables) == 1 and isinstance(tables[0], ast.Dict), \
+        "the callbacks table of _register_hotkeys is not where this guard looks"
+    table = [(ast.literal_eval(k), ast.unparse(v))
+             for k, v in zip(tables[0].keys, tables[0].values)]
+    assert sorted(table) == sorted((a, f"self.on_{a}") for a in config.DEFAULT_HOTKEYS), \
+        sorted(set(table) ^ {(a, f"self.on_{a}") for a in config.DEFAULT_HOTKEYS})
+
 
 def test_no_literal_wait_lists_left_in_the_app():
     # Cheap counterpart to the lanes above: a literal list would look harmless
@@ -830,7 +1084,16 @@ CASES = [
     test_toggle_second_press_stops_like_the_direct_key,
     test_toggle_yields_to_the_mistrigger_net,
     test_no_toggle_second_press_still_ignored,
+    test_pause_key_does_nothing_outside_a_recording,
+    test_pause_key_toggles_and_shows_the_strip,
+    test_start_key_resumes_a_paused_recording,
+    test_start_key_in_a_toggle_pair_stops_paused_or_not,
+    test_stop_and_cancel_act_from_a_pause_as_from_a_recording,
+    test_pause_ends_the_live_session_exactly_once,
+    test_paused_live_recording_goes_to_the_file_transcriber,
+    test_unavailable_file_transcriber_does_not_cost_the_stop,
     test_log_lines_name_the_effective_combos,
+    test_callback_table_covers_exactly_the_default_actions,
     test_no_literal_wait_lists_left_in_the_app,
 ]
 

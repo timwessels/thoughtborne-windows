@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Pause a recording and carry on with it: `Ctrl+Alt+P`.** In the middle of a dictation,
+  `Ctrl+Alt+P` pauses the recording and a second press resumes it. `Ctrl+Alt+W` resumes a
+  paused recording too, unless it is set up as a toggle. What is said during the pause is
+  not recorded, and the result stays one recording with one transcript. The stop keys and
+  cancel work from a pause as always, and the microphone stays open while paused. The
+  recording strip in the console shows `PAUSED` and names the pause key, the key overview
+  and the Hotkeys tab of the settings app list the new action, and the F-keys preset keeps
+  the same combo for it. With Soniox Live the first pause ends the live session, and that
+  recording's text comes from the saved audio through the Soniox file engine, a few
+  seconds later instead of at once. **If your `personal_settings.json` binds `ctrl+alt+p`
+  to another action** (the example file suggested it for `exit_program` in 1.2.0 and
+  1.3.0), the pause now takes that combo: your entry is ignored with a warning in
+  `thoughtborne.log` and that action is back on its default. To keep your combo, add a
+  `pause_recording` line with a different one to the file, or use the settings app: move
+  the pause to a different combo there first, then give your action its combo again. See
+  D-034 (#350).
+
 ### Changed
 
 - **The settings window and the setup wizard open in German on a German Windows.**

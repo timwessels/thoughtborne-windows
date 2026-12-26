@@ -30,8 +30,8 @@ to the shipped example and to the reads of both programs so it cannot become a s
 truth. The two blocks with real per-entry validation are checked where that validation
 lives, at module level below the reader: `push_to_talk` and `soniox_endpointing`, one
 fixture per rule family, each read back as the constants a running tool would use.
-Four complete historical files go the same way on every run (D-026's frozen-fixture
-rule -- the 2026-04, 2026-07 and 2026-09 shapes and a downgrade file), because a
+Five complete historical files go the same way on every run (D-026's frozen-fixture
+rule -- the 2026-04, 2026-07, 2026-09 and 2026-11 shapes and a downgrade file), because a
 per-rule lane cannot show what a user actually meets, which is one whole file meeting
 one program.
 And the vocabulary's last mile is measured rather than assumed: what the reader kept
@@ -954,6 +954,15 @@ _FROZEN_2026_09 = b"""{
 }
 """
 
+_FROZEN_2026_11 = b"""{
+  "_comment": "frozen fixture: the pre-#350 hotkey shape (2026-11) -- the two entries the example comment of 1.2.0 and 1.3.0 suggests, before ctrl+alt+p became the pause key",
+  "hotkeys": {
+    "start_recording": "f9",
+    "exit_program": "ctrl+alt+p"
+  }
+}
+"""
+
 _FROZEN_2026_04 = b"""{
   "_comment": "frozen fixture: the initial-release file shape (2026-04)",
   "vocabulary": {
@@ -1007,6 +1016,16 @@ def _frozen_cases():
          ["hotkeys.cancel_recording: 'ctrl+v'", "paste the tool itself sends",
           "hotkeys.exit_program: 'ctrl+alt+q'", "AltGr"],
          {"hotkeys": dict(config.DEFAULT_HOTKEYS),
+          "api": [config.BUILTIN_DEFAULT_API, False],
+          "context": None, "ptt": _PTT_DEFAULTS, "ep": {}}),
+        ("2026-11 pre-#350 example hotkeys", _FROZEN_2026_11, 1,
+         # D-034's rule for old files: a new default on a combo the user already
+         # gave away wins, so exit goes back to its own default with the usual
+         # collision warning and P pauses. The entry beside it stays in force.
+         # The pause combo is written out here: that it is P is the point.
+         ["hotkeys.exit_program: combo collides with another action"],
+         {"hotkeys": dict(config.DEFAULT_HOTKEYS, start_recording="f9",
+                          pause_recording="ctrl+alt+p"),
           "api": [config.BUILTIN_DEFAULT_API, False],
           "context": None, "ptt": _PTT_DEFAULTS, "ep": {}}),
         ("2026-04 initial release", _FROZEN_2026_04, 0, [],
@@ -2517,7 +2536,7 @@ def main():
     print(f"\nOK: all {len(TEMPDIR_CASES) + len(PLAIN_CASES)} config-reading cases "
           f"pass (personal_settings: encoding, top-level shape, the block gate with "
           f"its known-blocks guards, vocabulary shape, the push_to_talk and "
-          f"soniox_endpointing value rules, four frozen historical files, the "
+          f"soniox_endpointing value rules, five frozen historical files, the "
           f"comment filter and the size guard on the vocabulary's way out and its "
           f"arrival in both real Soniox requests, the ElevenLabs keyterm filter and "
           f"its arrival in the real ElevenLabs request, the "

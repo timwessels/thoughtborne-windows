@@ -479,6 +479,12 @@ class AudioRecorder:
         self.stream = None
         self.stream_is_open = False  # Track whether stream is currently open
         self.recording = False
+        # Pause (#350, D-034): a sub-state of the running recording. While
+        # `paused`, record_chunk() reads each chunk and drops it; `had_pause`
+        # remembers that this recording was paused at least once. Both are reset
+        # in start_recording() and nowhere else.
+        self.paused = False
+        self.had_pause = False
         self.frames = []
         self.stream_error_count = 0
         self.max_stream_errors = 5  # After 5 errors, try to reinitialize
@@ -863,6 +869,13 @@ class AudioRecorder:
             logger.error("Failed to open audio pipeline for recording")
             return False
 
+        # Clear the pause state BEFORE the recording flag turns on (#350): a
+        # recording may end while paused (stop, cancel, device loss, exit), and
+        # the recording loop calls record_chunk() as soon as `recording` is
+        # true -- a stale pause must never drop the first chunks of this one.
+        self.paused = False
+        self.had_pause = False
+
         logger.debug("About to set self.recording = True")
         self.recording = True
         self.frames = []
@@ -933,7 +946,11 @@ class AudioRecorder:
         # setup/warm-up overhead is excluded — a non-trivial gap now really
         # means audio was lost during the recording (TCP backpressure stalls
         # the recording loop, BT profile switch, etc.).
-        if self._recording_start_time is not None:
+        # A recording that had a pause is exempt (#350): its wallclock includes
+        # the pause, so the comparison would report the pause as lost audio.
+        if self.had_pause:
+            logger.debug("Audio/wallclock gap check skipped: the recording was paused")
+        elif self._recording_start_time is not None:
             wallclock_duration = time.time() - self._recording_start_time
             gap = wallclock_duration - duration
             if gap > 0.3:
@@ -997,6 +1014,14 @@ class AudioRecorder:
 
         logger.debug(f"stop_recording() completed - self.recording is now {self.recording}, stream_is_open={self.stream_is_open}")
         return self.frames.copy(), duration
+
+    def set_paused(self, paused: bool):
+        """Pause or resume the running recording (#350, D-034). A plain
+        attribute like `recording` itself: written from the hotkey listener,
+        read once per chunk by the recording loop."""
+        self.paused = paused
+        if paused:
+            self.had_pause = True
 
     def cancel_recording(self):
         """
@@ -1244,6 +1269,20 @@ class AudioRecorder:
                     f"(audio source did not deliver — BT/driver/overflow)"
                 )
 
+        # Reset error count on successful read
+        if self.stream_error_count > 0:
+            self.stream_error_count = 0
+            logger.info("Audio stream recovered, reset error count")
+
+        if self.paused:
+            # Paused (#350, D-034): the chunk was read and is dropped here, before
+            # it is kept. Everything above -- the stall guards, the error counter,
+            # the read latency -- ran as in any recording; the silence diagnostic
+            # below rests. The iteration end is stamped so the loop timing stays
+            # nominal.
+            self._last_iteration_end_time = time.perf_counter()
+            return True
+
         self.frames.append(data)
 
         # Mark the actual recording start on the first received chunk.
@@ -1251,11 +1290,6 @@ class AudioRecorder:
         # so that a non-zero gap is a clear sign of mid-recording loss.
         if self._recording_start_time is None:
             self._recording_start_time = time.time()
-
-        # Reset error count on successful read
-        if self.stream_error_count > 0:
-            self.stream_error_count = 0
-            logger.info("Audio stream recovered, reset error count")
 
         # Drop diagnostic: detect runs of exact-silence chunks.
         # A normal microphone produces small but non-zero noise floor;

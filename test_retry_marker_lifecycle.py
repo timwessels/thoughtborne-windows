@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lifecycle tests for the persistent retry marker (#106/#114/#134/#133/#141/#138/#212/#259/#342).
+"""Lifecycle tests for the persistent retry marker (#106/#114/#134/#133/#141/#138/#212/#259/#342/#350).
 
 Runs on plain Python -- no Windows, no PyAudio -- so the pure file logic of
 `audio_handler`'s marker functions is exercised programmatically (a durable
@@ -83,6 +83,14 @@ run()'s inline merge itself is not callable without a refactor.
     200 there and changes nothing, which no fake can see. One more case holds
     the factory to building that class for the `elevenlabs` id.
 
+  - #350 ends a Soniox Live session at the first pause, so one more case holds the
+    real SonioxLiveTranscriber.transcribe() to what that rests on: a session that
+    ended -- cancelled or dropped by the server -- returns no text, whatever final
+    tokens it had collected, because half a dictation must never pass for a whole
+    one. The same tokens in a session still open are the control. The transcriber
+    the fallback chain and a paused recording share is built once, and a failing
+    build stays an errored fallback, never a raise.
+
 Plus two import-side guards, outside the marker story: importing
 `output_handler` must leave pyautogui's corner fail-safe off (#241) and its
 trailing pause at zero (#345).
@@ -92,6 +100,7 @@ import types
 import ctypes
 import inspect
 import logging
+import queue
 import shutil
 import tempfile
 import threading
@@ -602,6 +611,7 @@ class _RealChainApp(_FakeApp):
     clean/success behavior under test."""
     _run_empty_transcript_fallback = tb.ThoughtborneApp._run_empty_transcript_fallback
     _try_fallback = tb.ThoughtborneApp._try_fallback
+    _soniox_file_transcriber = tb.ThoughtborneApp._soniox_file_transcriber
 
     def __init__(self, fake_async):
         super().__init__()
@@ -1119,6 +1129,80 @@ def test_try_fallback_async_tuple_semantics():
     assert _RealChainApp(_FakeAsyncSuccess())._try_fallback(
         mp3_path=mp3, duration=60.0,
         sequence_number=44, thread_name="T") == ("recovered text", False, None)
+
+
+def test_fallback_transcriber_is_built_once_and_a_failed_build_is_an_outage():
+    """The lazy init behind _try_fallback, a getter since #350. A constructor that
+    raises (no key) must come back as an errored result -- the caller has no
+    handler of its own, so an escape would cost the task -- and must not be
+    remembered: the next attempt builds again, and that one is then kept."""
+    _reset()
+    mp3 = _mp3("voice_20260718_090000_046")
+    builds = []
+
+    def build():
+        builds.append(None)
+        if len(builds) == 1:
+            raise tr.MissingAPIKeyError("SONIOX_API_KEY", "Soniox async transcriber")
+        return _FakeAsyncSuccess()
+
+    app = _RealChainApp(None)
+    previous = tb.SonioxAsyncTranscriber
+    tb.SonioxAsyncTranscriber = build
+    try:
+        results = [app._try_fallback(mp3_path=mp3, duration=60.0,
+                                     sequence_number=46, thread_name="T")
+                   for _ in range(3)]
+    finally:
+        tb.SonioxAsyncTranscriber = previous
+    assert results == [("", True, "service-error"),
+                       ("recovered text", False, None),
+                       ("recovered text", False, None)], results
+    assert len(builds) == 2, f"expected one failed and one kept build, got {len(builds)}"
+
+
+# ---- #350: an ended live session never delivers a partial text -------------
+def test_ended_live_session_returns_no_text():
+    """Drives the real transcribe() on a session opened by hand: a real sender
+    thread over a fake socket, the receiver's result already in."""
+    class FakeSocket:
+        def send(self, item):
+            pass
+
+        def close(self):
+            pass
+
+    class Live(SonioxLiveTranscriber):
+        def _ensure_directories(self):   # the real one creates history/transcripts/
+            pass
+
+    def session_with_tokens():
+        live = Live()
+        live._ws, live._send_queue = FakeSocket(), queue.Queue()
+        live._session_active = True
+        live._final_tokens = ["Half a", " dictation."]
+        live._result_ready.set()
+        live._sender_thread = threading.Thread(target=live._sender_loop, daemon=True)
+        live._sender_thread.start()
+        return live
+
+    previous = tr.SONIOX_API_KEY
+    tr.SONIOX_API_KEY = "fake-key"
+    try:
+        still_open = session_with_tokens()
+        assert still_open.transcribe("x.mp3", 1.0) == "Half a dictation.", \
+            "control: these tokens must be a text while the session is open"
+
+        cancelled = session_with_tokens()
+        cancelled.cancel_session()            # what the first pause does
+        dropped = session_with_tokens()
+        dropped._session_active = False       # what the receiver does on a disconnect
+        for name, live in (("cancelled", cancelled), ("dropped", dropped)):
+            assert live._final_tokens, f"precondition: the {name} session kept its tokens"
+            text = live.transcribe("x.mp3", 1.0)
+            assert text == "", f"a {name} session delivered a partial text: {text!r}"
+    finally:
+        tr.SONIOX_API_KEY = previous
 
 
 def test_retry_long_async_outage_marker_persists():
@@ -2011,6 +2095,9 @@ CASES = [
     test_insession_soniox_slot_async_outage_is_failed,
     test_insession_soniox_slot_async_clean_empty_is_no_speech,
     test_try_fallback_async_tuple_semantics,
+    test_fallback_transcriber_is_built_once_and_a_failed_build_is_an_outage,
+    # #350 an ended live session never delivers a partial text
+    test_ended_live_session_returns_no_text,
     test_retry_long_async_outage_marker_persists,
     # #259 the marker is armed before transcribing and retired on a verdict that
     # needs no retry

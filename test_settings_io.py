@@ -1851,9 +1851,9 @@ def check_hotkey_helpers():
           "an aliased spelling of a default should not diff")
 
     # #211: PRESET_FKEYS is a SECOND hard-coded default source -- its housekeeping
-    # keys are documented as identical to the shipped Ctrl+Alt scheme, so they must
-    # not drift (nothing enforced this before).
-    for a in ("open_history", "open_settings", "test_transcription", "exit_program"):
+    # keys are documented as identical to the shipped Ctrl+Alt scheme, and so is the
+    # pause since #350, so they must not drift (nothing enforced this before).
+    for a in ("pause_recording", "open_history", "open_settings", "test_transcription", "exit_program"):
         check(sio.PRESET_FKEYS[a] == config.DEFAULT_HOTKEYS[a],
               f"PRESET_FKEYS[{a}] drifted from DEFAULT_HOTKEYS")
 
@@ -3158,7 +3158,7 @@ def check_reset_defaults(tmp):
                          "tap_window_s": 0.35, "min_hold_s": 0.25,
                          "release_tail_s": 0.18},
         "hotkeys": {"_comment": "Overrides for the shipped scheme",
-                    "start_recording": "ctrl+alt+p", "exit_program": "f9",
+                    "start_recording": "ctrl+alt+k", "exit_program": "f9",
                     "_disabled_exit_program": "ctrl+alt+4"},
         "defaults": {"_comment": "The engine to start on", "api": "groq-large"},
         "ui": {"_comment": "The language of the settings window", "language": "de"},

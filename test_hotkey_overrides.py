@@ -714,10 +714,10 @@ def test_mistrigger_map_ambiguous_token_drops_all_bearers():
     # Two candidates on the same key token via DIFFERENT combos: polling that key
     # cannot tell which action was meant, so BOTH drop out -- a token-keyed dict
     # would have kept one of them and fired the wrong action.
-    hk = dict(DEFAULT_HOTKEYS, stop_recording_clipboard='ctrl+alt+p',
-              cancel_recording='alt+p')
+    hk = dict(DEFAULT_HOTKEYS, stop_recording_clipboard='ctrl+alt+k',
+              cancel_recording='alt+k')
     got = mistrigger_key_map(hk, MISTRIGGER_CANDIDATES)
-    assert all(k != 'p' for k, _a in got), got
+    assert all(k != 'k' for k, _a in got), got
     assert [a for _k, a in got] == ['stop_recording_send',
                                     'stop_recording_no_insert',
                                     'stop_recording_keyboard']

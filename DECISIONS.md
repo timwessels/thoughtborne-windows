@@ -35,7 +35,7 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-016 | The Windows app icon is the pixel mark on a hard-cornered dark-grey tile | Active |
 | D-017 | API keys come from the install directory's `.env` only | Active; 2026-11-17 addendum (#343) — the rule covers `ELEVENLABS_API_KEY` too |
 | D-018 | The console is built for 72 columns and up; there is no second form | Active |
-| D-019 | One canonical hotkey order, and one display grammar for keys | Active; narrowed 2026-09-08 (#290) — the footer's own order moved to `console_ui` |
+| D-019 | One canonical hotkey order, and one display grammar for keys | Active; narrowed 2026-09-08 (#290) — the footer's own order moved to `console_ui`; extended 2026-12-26 by D-034 (#350) — a thirteenth action, `pause_recording`, after cancel |
 | D-020 | Reset to defaults: the app's own settings, never the user's data | Active; extended 2026-09-19 by D-026 — the reset writes through the backup lane, the corrupt-file wording stops claiming loss; see D-008's 2026-11-17 addendum (#343); 2026-12-10 addendum (D-033, #349) — the reset writes the display-language default instead of English |
 | D-021 | A checkout names its commit; an installed copy shows the release number alone | Active; extended 2026-09-10 (#306) — a `--dev` test build's suffix travels inside the files, so an installed copy can carry one |
 | D-022 | Mouse buttons are not hotkeys here; the supported route is an external remapper | Active; the pointer's form settled 2026-09-13 (#316) — a tip on how the route works, not a notice about what cannot be bound; the no-mouse-lane substance stands |
@@ -50,6 +50,7 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-031 | Hotkey suspend: the armed state ends only through visible user actions; crash recovery is the tool restart | Active |
 | D-032 | The built-in default may be a provider that trains by default; the opt-out is the user's own, documented step | Active |
 | D-033 | The settings app opens in German on a German Windows display language, English otherwise; a stored choice wins | Active; supersedes D-015, amends D-020 |
+| D-034 | Pause: a sub-state of the running recording on `Ctrl+Alt+P`; the start key resumes | Active |
 
 ---
 
@@ -1497,6 +1498,17 @@ pinned by the ladder rather than trusted. Maintainer okay 2026-09-08 in #290
 the code simple"). Not a supersede — the do-not-reintroduce clause against a second
 copy of the action order stands, and now bites on the app side.
 
+**2026-12-26 addendum (D-034, #350).** The order gains a thirteenth action:
+`pause_recording` stands after `cancel_recording`, so the list above continues
+`… stop_recording_keyboard, cancel_recording, pause_recording, retry_last_failed,
+…` and the shipped letters read `W A D Y H X P R L 6 G T 4`. It stands there
+because it belongs to the running recording, with the stop actions and cancel,
+ahead of the housekeeping keys. Every surface follows by iteration as before: the
+KEYS grid grows to five rows with `quit` alone in the last one, the recording
+strip lists six keys, and the README tables and the Hotkeys tab gain a row. Where
+this entry says "twelve-action order", read the order of all actions. Nothing
+about the display grammar changes.
+
 Accepted edge: two *different* combos that share their final key and are both
 over budget shorten to the same `[...]+<key>` token. Reachable only with 14-cell
 combos in one box; the settings app disambiguates.
@@ -2313,3 +2325,88 @@ above, not only the seam.
 Supersedes D-015. Amends D-020 (the reset's language). Respects D-002 (no new
 writer), D-014 (toggle and self-persist untouched, opening writes nothing) and
 D-026 (an invalid entry still normalizes to the shown default).
+
+## D-034 — Pause: a sub-state of the running recording on `Ctrl+Alt+P`; the start key resumes
+
+Decided 2026-12-26 (#350; the desk study behind it is #347). The maintainer
+commissioned the build and left the open calls to the build session, with one
+yardstick: as correct, sensible and fail-safe as possible, and lean. The key, the
+resume by the start key and the Soniox Live rule were taken under that delegation
+and are his to correct.
+
+**The state.** A pause is a sub-state of the running recording, not a stop and
+not a second recording. While paused the microphone stream stays open, and each
+chunk is read and dropped before it is kept, so the stall guards, the read-error
+counter and the loop timing run as in any recording. The result is one recording,
+one transcript, one history entry and one retry marker (respects D-001), with a
+piece missing in the middle. The stop keys and cancel act from a pause exactly as
+from a running recording: a stop delivers everything recorded before the pause.
+The pause state is cleared at every recording start, before the recording flag
+turns on. A recording may end while paused (stop, cancel, device loss, exit), and
+a stale pause must never cost the next recording its first chunks.
+
+**The keys.** `pause_recording` pauses a running recording, resumes a paused one
+and does nothing outside a recording. The start key resumes a paused recording as
+well. That is a state branch of the one start combo, not a second binding
+(respects D-024). The reason: whoever returns from the interruption and presses
+the start key out of habit would otherwise dictate into a recording that keeps
+nothing. The known flip side: whoever forgets a pause and presses start to begin
+anew continues the old recording, and the next stop delivers the old part along
+with the new one. The console prints a `PAUSED` strip when the pause begins. The
+one exception is a D-029 toggle pair: there the start combo during a recording is
+the partner's stop press, paused or not, and the mis-trigger net still runs before
+either rule. The pause is neither a stop action nor a possible toggle partner.
+Its combo on any other action stays a collision.
+
+Push-to-talk is unchanged. A paused push-to-talk recording stops on the trigger
+release and delivers the part before the pause. The gesture during a paused
+recording does nothing, as during any recording it does not own.
+
+**Soniox Live.** The first pause ends the live session. It is not kept alive
+during the pause and not reopened on resume. The session is ended on the hotkey
+thread, which runs the hotkey actions one after another, so a resume pressed while
+it is still closing waits for it. Where the live engine is in charge when such a
+recording stops, the Soniox file engine transcribes the saved file instead, as an
+ordinary file run: no fallback notice, no warning, no new error class. The price
+is the file route's wait instead of an instant text, and the text streamed before
+the pause is discarded. A keepalive was weighed and dropped: it needs a send gate,
+a timer and a change to the receiver of every live session, resting on provider
+behaviour nobody has measured. A live session that ended must never deliver a
+partial text, so an ended session returns no text even with tokens collected, and
+the ladder pins that.
+
+**Diagnostics.** The gap check at stop is skipped for a recording that had a
+pause, since its wallclock includes the pause. The silence diagnostic rests while
+paused.
+
+**The key and its cost.** The default is `ctrl+alt+p`, and the F-keys preset keeps
+the same combo. P won over S, the free key inside the left-hand cluster, for three
+reasons. A slip costs nothing: no neighbour of P ends, sends or discards a
+recording, while S sits between start, the stop keys and cancel, and a pause is
+pressed in a distracted moment. P explains itself in German and in English, while
+S reads as stop, and stop means deliver. And P sits in the same place on QWERTZ,
+QWERTY and AZERTY. The cost: P is the first key of the dictation flow that is not
+under the hand holding `Ctrl+Alt`, so the pause takes the second hand. Two things
+soften it: the start key resumes, and whoever wants the pause inside the left-hand
+cluster binds `pause_recording` to `ctrl+alt+s` in the settings app. Respects
+D-027 and D-030: P is a statically mapped key and none of the rejected AltGr
+combos.
+
+**Old settings files (D-026).** `personal_settings.example.json` suggested
+`"exit_program": "ctrl+alt+p"` in 1.2.0 and 1.3.0. For a file that binds
+`ctrl+alt+p` to another action, the collision rule decides as it does for every
+default: the shipped default stands, the file's entry is ignored with the usual
+warning on every start, and that action runs on its default. So exit is back on
+`Ctrl+Alt+4`, and P pauses. A file that also moves `pause_recording` to another
+combo keeps its own binding. A frozen settings file in the ladder pins this, the
+example file moved to another letter, and the changelog names it.
+
+Deliberately not built: a setting, a sound, a maximum pause duration, a new
+warning or error class, a keepalive towards Soniox, trimming at the seam, the
+pause as a toggle partner, registering the hotkey only while recording, and a rule
+that lets the push-to-talk gesture resume. Each of these is a new discussion
+citing this entry.
+
+Respects D-001, D-018 (the paused strip stays inside the frame and is never red),
+D-019 (dated addendum there), D-024, D-026, D-027, D-029 and D-030. Supersedes
+nothing.

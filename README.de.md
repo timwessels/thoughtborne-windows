@@ -211,6 +211,7 @@ Die eigenen Daten bleiben lokal: Jedes Diktat liegt in einem gemeinsamen `histor
 | `Ctrl+Alt+Y` | Stopp + nur transkribieren — später mit `A` oder `H` einfügen |
 | `Ctrl+Alt+H` | Stopp + an der Cursor-Position einfügen (simuliertes Tippen) |
 | `Ctrl+Alt+X` | Aufnahme abbrechen (nichts wird eingefügt) |
+| `Ctrl+Alt+P` | Aufnahme pausieren, erneut drücken setzt sie fort (was dazwischen gesagt wird, wird nicht aufgenommen) |
 | `Ctrl+Alt+R` | Letzte fehlgeschlagene Transkription wiederholen (aus der archivierten Aufnahme) |
 | `Ctrl+Alt+L` | Transkriptions-API wechseln (zyklisch: ElevenLabs Scribe v3 → Soniox Live v6 → Soniox v6 → Groq Whisper Large v3 → Groq Whisper Turbo v3); die gewählte Engine wird gemerkt und startet beim nächsten Mal |
 | `Ctrl+Alt+6` | Den Ordner mit Aufnahmen & Transkripten (`history/`) im Explorer öffnen |
@@ -219,6 +220,8 @@ Die eigenen Daten bleiben lokal: Jedes Diktat liegt in einem gemeinsamen `histor
 | `Ctrl+Alt+4` | Programm beenden |
 
 Transkripte werden immer in Aufnahme-Reihenfolge eingefügt, auch wenn mehrere Aufnahmen parallel verarbeitet werden.
+
+**Eine Aufnahme pausieren.** `Ctrl+Alt+P` pausiert die laufende Aufnahme und setzt sie fort, und auch `Ctrl+Alt+W` setzt eine pausierte Aufnahme fort (außer wenn die Start-Taste als Umschalter eingerichtet ist, dann stoppt ihr zweiter Druck wie immer und liefert ab). Was während der Pause gesagt wird, wird nicht aufgenommen, und am Ende steht trotzdem eine Aufnahme mit einem Transkript. Die Stopp-Tasten und das Abbrechen wirken aus der Pause heraus wie während der Aufnahme, ein Stopp liefert also alles ab, was vor der Pause gesagt wurde. Das Mikrofon bleibt in der Pause offen: Windows zeigt es weiter als verwendet an, und ein Bluetooth-Headset bleibt im Headset-Modus. Die Konsole meldet den Beginn der Pause mit einem `PAUSED`-Streifen. Ein Druck auf die Start-Taste nach einer vergessenen Pause setzt die alte Aufnahme fort, statt eine neue zu beginnen. Bei Soniox Live beendet die erste Pause die Live-Sitzung, und der Text dieser Aufnahme kommt dann aus dem gespeicherten Audio über die Soniox-Datei-Engine, einige Sekunden später statt sofort.
 
 **Der Tipp-Einfügeweg hat eine Längenbegrenzung.** `Ctrl+Alt+H` fügt per simuliertem Tippen ein — der Ausweichweg für Apps, die Einfügen (Paste) blockieren. Windows verwirft bei sehr langem simuliertem Tippen den Großteil der Zeichen still, sobald die Ziel-App nicht mehr hinterherkommt; deshalb ist dieser Weg bewusst auf **4.000 Zeichen** begrenzt (rund sieben Minuten ununterbrochenes Diktat). Oberhalb der Grenze endet der getippte Text mit einem kurzen Hinweis in eckigen Klammern — verloren geht nichts: das vollständige Transkript bleibt in `history/` und lässt sich in einem Stück über den Zwischenablage-Hotkey (`Ctrl+Alt+A`) einfügen. Die Zwischenablage-Wege (`A`/`D`) sind nicht betroffen.
 

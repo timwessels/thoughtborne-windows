@@ -1158,6 +1158,18 @@ class ThoughtborneApp:
         return (transcript, (ENGINE_TOKENS["soniox_async"] if transcript else ""),
                 any_error, (error_reason if not transcript else None))
 
+    def _soniox_file_transcriber(self) -> SonioxAsyncTranscriber:
+        """The one cached Soniox file transcriber, built on first use under the
+        init lock. Two callers: the empty-live fallback (_try_fallback) and the
+        stop of a paused Soniox Live recording (_stop_prologue, D-034). Raises
+        whatever the constructor raises (a missing key); each caller handles
+        that in its own way."""
+        with self._fallback_init_lock:
+            if self._fallback_async is None:
+                self._fallback_async = SonioxAsyncTranscriber()
+                logger.info("Soniox async fallback transcriber initialized", extra=FILE_ONLY)
+            return self._fallback_async
+
     def _try_fallback(self, mp3_path: str, duration: float,
                       sequence_number: int, thread_name: str) -> Tuple[str, bool, Optional[str]]:
         """Run the async fallback transcriber attempt. Helper for _run_empty_transcript_fallback.
@@ -1188,12 +1200,7 @@ class ThoughtborneApp:
         label = "Soniox async"
 
         try:
-            with self._fallback_init_lock:
-                if self._fallback_async is None:
-                    self._fallback_async = SonioxAsyncTranscriber()
-                    logger.info("Soniox async fallback transcriber initialized", extra=FILE_ONLY)
-
-            fallback = self._fallback_async
+            fallback = self._soniox_file_transcriber()
 
             start = time.time()
             # The async engine swallows its transport/API errors and returns ""
@@ -1636,16 +1643,9 @@ class ThoughtborneApp:
                 return
 
             # REC strip once the mic is actually open (#109): shows the stop
-            # options the user needs right now. Only the W-flow gets it -- PTT
-            # stops on a trigger release, so those stop hints would be wrong.
-            self._emit_block(
-                'recording',
-                lambda ansi: console_ui.render_rec_strip(
-                    # a set of names, not an order -- _pairs supplies the order
-                    self._pairs(['stop_recording_clipboard', 'stop_recording_send',
-                                 'stop_recording_no_insert', 'stop_recording_keyboard',
-                                 'cancel_recording']),
-                    ansi=ansi))
+            # options the user needs right now. Only the W-flow gets it at the
+            # start -- PTT stops on the trigger release and needs no stop hints.
+            self._emit_rec_strip()
 
             # Start live streaming session if transcriber supports it
             if self.transcriber.is_live:
@@ -1669,9 +1669,55 @@ class ThoughtborneApp:
                 self._stop_handlers()[partner]()
                 return
 
-            # No toggle configured: a second press of the start combo means
-            # nothing while a recording runs.
+            # No toggle configured: the start combo resumes a paused recording
+            # (D-034) and means nothing while one runs.
+            if self.audio_recorder.paused:
+                self._resume_recording(self._show('start_recording'))
+                return
             logger.debug("start_recording ignored - already recording (no mis-trigger detected)")
+
+    def _emit_rec_strip(self, paused=False):
+        """The recording strip in its running or its paused form (#350). Both
+        forms list the same keys, so the actions stand here once. A push-to-talk
+        recording gets no strip at its start, but it gets one when it is paused
+        or resumed: the state has to show, and the keys listed do work there."""
+        self._emit_block(
+            'paused' if paused else 'recording',
+            lambda ansi: console_ui.render_rec_strip(
+                # a set of names, not an order -- _pairs supplies the order
+                self._pairs(['stop_recording_clipboard', 'stop_recording_send',
+                             'stop_recording_no_insert', 'stop_recording_keyboard',
+                             'cancel_recording', 'pause_recording']),
+                paused=paused, ansi=ansi))
+
+    def on_pause_recording(self):
+        """Callback for the pause hotkey (#350, D-034): pauses the running
+        recording, or resumes the paused one. Outside a recording it does
+        nothing."""
+        if not self.audio_recorder.is_recording:
+            logger.debug("pause_recording ignored - no recording running")
+            return
+        if self.audio_recorder.paused:
+            self._resume_recording(self._show('pause_recording'))
+            return
+
+        # The switch first, so capture stops at once; the live session last,
+        # because ending it can take seconds on this listener thread.
+        self.audio_recorder.set_paused(True)
+        live = self._active_live_transcriber
+        self._active_live_transcriber = None
+        logger.info(f"Recording paused ({self._show('pause_recording')})", extra=FILE_ONLY)
+        self._emit_rec_strip(paused=True)
+        if live is not None:
+            # D-034: the first pause ends the live session -- a recording that
+            # had a pause takes its text from the saved file (_stop_prologue).
+            live.cancel_session()
+
+    def _resume_recording(self, hotkey_display):
+        """Resume the paused recording -- from the pause key or the start key."""
+        self.audio_recorder.set_paused(False)
+        logger.info(f"Recording resumed ({hotkey_display})", extra=FILE_ONLY)
+        self._emit_rec_strip()
 
     def _stop_prologue(self, debounce_action=None):
         """The shared prologue of the five stop paths (#330): stop the recorder,
@@ -1680,15 +1726,27 @@ class ThoughtborneApp:
         (the no-insert action, and the PTT stop for its own documented reason) --
         then capture the live transcriber BEFORE clearing the field, so a
         mid-recording engine switch still hands the session that recorded to the
-        worker, and log the duration.
+        worker, and log the duration. A recording that had a pause never hands
+        over a live transcriber: its session ended at the first pause, so where
+        the engine in charge is the live one, the Soniox file engine takes the
+        saved file instead, as an ordinary file run (D-034).
 
         Returns (frames, duration, sidecar, recording_transcriber)."""
+        had_pause = self.audio_recorder.had_pause   # this recording's, read before the stop
         frames, duration = self.audio_recorder.stop_recording()
         sidecar = self.audio_recorder.take_finished_sidecar()
         if debounce_action is not None:
             self._stop_insert_debounce[debounce_action] = time.time()
         recording_transcriber = self._active_live_transcriber or self.transcriber
         self._active_live_transcriber = None
+        if had_pause and recording_transcriber.is_live:
+            try:
+                recording_transcriber = self._soniox_file_transcriber()
+            except Exception as e:
+                # Nothing may raise here: the frames are already taken and the
+                # worker not yet started. The live transcriber then finds no
+                # session and takes its existing empty-live fallback.
+                logger.debug(f"Soniox file transcriber unavailable: {e}")
         logger.info(f"Recording duration: {duration:.1f} seconds")
         return frames, duration, sidecar, recording_transcriber
 
@@ -2438,12 +2496,11 @@ class ThoughtborneApp:
             if self.audio_recorder.is_recording:
                 self.audio_recorder.record_chunk()
 
-                # Send last chunk to live transcriber if active
-                if (self._active_live_transcriber is not None
-                        and self.audio_recorder.frames):
-                    self._active_live_transcriber.send_audio_chunk(
-                        self.audio_recorder.frames[-1]
-                    )
+                # Send last chunk to live transcriber if active. Bound locally:
+                # stop, cancel and pause clear the field from the listener thread.
+                live = self._active_live_transcriber
+                if live is not None and self.audio_recorder.frames:
+                    live.send_audio_chunk(self.audio_recorder.frames[-1])
 
             elif self.audio_recorder.recording_aborted:
                 # Device-loss endgame (#49 layer 4): record_chunk() gave up
@@ -2821,6 +2878,7 @@ class ThoughtborneApp:
             'stop_recording_no_insert': self.on_stop_recording_no_insert,
             'stop_recording_keyboard': self.on_stop_recording_keyboard,
             'cancel_recording': self.on_cancel_recording,
+            'pause_recording': self.on_pause_recording,
             'retry_last_failed': self.on_retry_last_failed,
             'switch_api': self.on_switch_api,
             'open_history': self.on_open_history,

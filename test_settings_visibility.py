@@ -1597,7 +1597,7 @@ def test_reset_with_display():
             # what a derivation from the form would write.
             asym = json.dumps(
                 {"vocabulary": {"terms": ["Grüße"]},
-                 "hotkeys": {"start_recording": "ctrl+alt+p"},
+                 "hotkeys": {"start_recording": "ctrl+alt+k"},
                  "defaults": {"api": "groq"},
                  "push_to_talk": {"enabled": True, "trigger": "rctrl"},
                  "ui": {"language": "de"}}, indent=2, ensure_ascii=False) + "\n"

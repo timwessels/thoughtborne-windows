@@ -27,7 +27,15 @@ What is proven, against a fake stream that can wedge on demand:
      NOT resurrect recording -- it honors the poison, closes the freshly opened
      stream so the mic turns off, and arms no endgame (the P1 poison-race guard).
 
-One case beside the guards, because this driver already builds a real
+The pause (#350, D-034) sits right behind those guards in record_chunk(), so it
+is checked against the same fake stream: a paused chunk is read and dropped
+while the guards, the read-error counter and the loop timing run on; resuming
+keeps chunks again; a recording that ended while paused hands no pause to the
+next one; and the two diagnostics that would report a pause as lost audio (the
+gap check at stop, the exact-silence run) stay quiet, each with the same
+situation without a pause as its control.
+
+One more case beside the guards, because this driver already builds a real
 AudioRecorder off-Windows: save_recording encodes the MP3 once, into the temp
 file it returns, and the archive is a byte copy of it (#345). The encoder is
 faked, so the check does not depend on the soundfile build writing MP3.
@@ -36,6 +44,7 @@ The timers are shrunk so the whole suite runs in a couple of seconds. Every
 blocker thread is a daemon gated on an Event that the teardown releases, so no
 orphaned thread outlives the run.
 """
+import contextlib
 import os
 import sys
 import time
@@ -150,6 +159,24 @@ def make_recorder(stream, recording=True):
     r.frames = []
     r._recording_start_time = None
     return r
+
+
+@contextlib.contextmanager
+def captured_warnings():
+    """Yield a list that fills with the WARNING-and-up messages logged inside the
+    body (the module keeps the 'Thoughtborne' logger at CRITICAL otherwise)."""
+    messages = []
+    handler = logging.Handler(logging.WARNING)
+    handler.emit = lambda record: messages.append(record.getMessage())
+    lg = logging.getLogger("Thoughtborne")
+    level = lg.level
+    lg.setLevel(logging.WARNING)
+    lg.addHandler(handler)
+    try:
+        yield messages
+    finally:
+        lg.removeHandler(handler)
+        lg.setLevel(level)
 
 
 # ---- cases -----------------------------------------------------------------
@@ -378,6 +405,115 @@ def test_ensure_pyaudio_drops_poisoned_without_terminate():
     assert isinstance(r.p, _FakePyAudio), "a fresh PyAudio instance must be built"
 
 
+# ---- the pause (#350, D-034) ------------------------------------------------
+
+def test_paused_chunks_are_read_and_dropped():
+    """While paused each chunk is read -- the stream must not back up -- and not
+    kept; the loop goes on as in any recording, and resuming keeps chunks again."""
+    s = FakeStream(avail_seq=[CHUNK] * 5)
+    r = make_recorder(s)
+    assert r.record_chunk() is True and len(r.frames) == 1
+
+    r.set_paused(True)
+    for n in range(1, 4):
+        r._last_iteration_end_time = None
+        assert r.record_chunk() is True, "a paused chunk must not end the recording"
+        assert s.read_calls == 1 + n, "a paused chunk must still be read off the stream"
+        assert len(r.frames) == 1, "a paused chunk was kept"
+        assert r._last_iteration_end_time is not None, \
+            "a paused chunk must stamp the loop timing like any other"
+    assert r.recording is True and r.recording_aborted is False
+
+    r.set_paused(False)
+    assert r.record_chunk() is True
+    assert len(r.frames) == 2, "resuming must keep chunks again"
+
+
+def test_read_errors_count_through_a_pause():
+    """The read-error counter runs on while paused, in both directions: errors
+    add up towards the reinit, and a good read clears them. Without the second
+    half, scattered errors over a long pause would add up to a needless reinit."""
+    s = FakeStream(avail_seq=[CHUNK] * 3,
+                   read_error="[Errno -9999] Unanticipated host error")
+    r = make_recorder(s)
+    r.set_paused(True)
+    r.record_chunk()
+    r.record_chunk()
+    assert r.stream_error_count == 2, "read errors during a pause must count"
+    s.read_error = None
+    assert r.record_chunk() is True
+    assert r.stream_error_count == 0, "a good read during a pause must clear the counter"
+    assert r.frames == [], "a paused chunk was kept"
+
+
+def test_pause_does_not_outlive_its_recording():
+    """A recording that ended while paused -- here through the stall watchdog,
+    which so proves to run in a pause too -- leaves no pause behind: the next
+    start_recording() keeps its first chunk. The reset has to come before the
+    recording flag turns on, because the recording loop, on its own thread, reads
+    chunks from that moment; the probe records what a loop would find there."""
+    class Probe(audio_handler.AudioRecorder):
+        def __setattr__(self, name, value):
+            if name == "recording" and value:
+                self.pause_at_start = (self.paused, self.had_pause)
+            super().__setattr__(name, value)
+
+    r = Probe()
+
+    def fake_open():
+        r.stream, r.stream_is_open = FakeStream(avail_seq=[CHUNK]), True
+        return True
+
+    r._open_audio_pipeline_bounded = fake_open
+    try:
+        assert r.start_recording() is True
+        assert r.record_chunk() is True and len(r.frames) == 1
+        r.set_paused(True)
+        assert r.record_chunk() is False, "a stall during a pause must end the recording"
+        assert r.recording_aborted is True, "a stall during a pause must arm the endgame"
+        assert len(r.take_aborted_frames()) == 1, "the audio before the pause was lost"
+        r.take_aborted_sidecar().discard()
+        assert r.paused is True, "precondition: the recording ended while paused"
+
+        assert r.start_recording() is True
+        assert r.pause_at_start == (False, False), \
+            "the pause state was cleared only after the recording flag turned on"
+        assert r.record_chunk() is True
+        assert len(r.frames) == 1, "a stale pause swallowed the next recording's first chunk"
+        assert r.had_pause is False
+    finally:
+        r.cancel_recording()  # discards the second sidecar
+
+
+def test_pause_is_not_reported_as_an_audio_gap():
+    """The gap check at stop compares wallclock with audio, so a pause would read
+    as lost audio. It rests for a recording that had one -- resumed or not --
+    and the very same gap without a pause still warns."""
+    for pauses, warns in (((), True), ((True, False), False), ((True,), False)):
+        r = make_recorder(FakeStream(avail_seq=[CHUNK]))
+        with captured_warnings() as messages:
+            r.record_chunk()
+            for state in pauses:
+                r.set_paused(state)
+            r._recording_start_time -= 5.0  # five seconds that brought no audio
+            r.stop_recording()
+        gaps = [m for m in messages if "Audio gap detected" in m]
+        assert bool(gaps) is warns, (pauses, messages)
+
+
+def test_silence_during_a_pause_is_not_a_drop():
+    """The exact-silence diagnostic rests while paused (a headset with a mute
+    button delivers zeros); the same zeros in a running recording still warn."""
+    for paused in (False, True):
+        r = make_recorder(FakeStream(avail_seq=[CHUNK] * 8))  # ~0.5 s of zeros
+        r.set_paused(paused)
+        with captured_warnings() as messages:
+            for _ in range(8):
+                r.record_chunk()
+        drops = [m for m in messages if "Audio drop detected" in m]
+        assert bool(drops) is not paused, (paused, messages)
+
+
 def test_save_encodes_once_and_archives_a_copy():
     """#345: save_recording encodes the MP3 once, into the temp file it returns,
     and the archive is a byte copy of that file. The encoder is a fake that
@@ -424,6 +560,11 @@ CASES = [
     test_normal_close_runs_clean_no_poison,
     test_open_timeout_poisons,
     test_ensure_pyaudio_drops_poisoned_without_terminate,
+    test_paused_chunks_are_read_and_dropped,
+    test_read_errors_count_through_a_pause,
+    test_pause_does_not_outlive_its_recording,
+    test_pause_is_not_reported_as_an_audio_gap,
+    test_silence_during_a_pause_is_not_a_drop,
     test_save_encodes_once_and_archives_a_copy,
 ]
 

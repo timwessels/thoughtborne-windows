@@ -211,6 +211,7 @@ Your data stays with you: every dictation is kept in one `history/` folder in th
 | `Ctrl+Alt+Y` | Stop + transcribe only — insert later with `A` or `H` |
 | `Ctrl+Alt+H` | Stop + insert at the cursor (simulated typing) |
 | `Ctrl+Alt+X` | Cancel the recording (nothing is inserted) |
+| `Ctrl+Alt+P` | Pause the recording, press again to resume (nothing said in between is recorded) |
 | `Ctrl+Alt+R` | Retry the last failed transcription (from the archived recording) |
 | `Ctrl+Alt+L` | Switch transcription API (cycles ElevenLabs Scribe v3 → Soniox Live v6 → Soniox v6 → Groq Whisper Large v3 → Groq Whisper Turbo v3); the engine you switch to is remembered and starts the next session |
 | `Ctrl+Alt+6` | Open the recordings & transcripts folder (`history/`) in Explorer |
@@ -219,6 +220,8 @@ Your data stays with you: every dictation is kept in one `history/` folder in th
 | `Ctrl+Alt+4` | Exit |
 
 Transcripts are always inserted in recording order, even when several recordings are processing in parallel.
+
+**Pausing a recording.** `Ctrl+Alt+P` pauses the running recording and resumes it, and `Ctrl+Alt+W` resumes a paused recording as well (unless you made the start key a toggle, where its second press stops and delivers as always). What you say during the pause is not recorded, and the result is still one recording with one transcript. The stop keys and cancel work from a pause as they do while recording, so a stop delivers everything said before the pause. The microphone stays open while paused: Windows keeps showing it as in use, and a Bluetooth headset stays in its headset mode. The console prints a `PAUSED` strip when the pause begins. A start press after a forgotten pause continues the old recording instead of beginning a new one. With Soniox Live, the first pause ends the live session, and that recording's text then comes from the saved audio through the Soniox file engine, a few seconds later instead of at once.
 
 **The typing insert has a length cap.** `Ctrl+Alt+H` inserts by simulating keystrokes — the fallback for apps that block a paste. Windows silently drops most of a very long simulated-typing burst once the target app can't keep up, so this path is deliberately capped at **4,000 characters** (about seven minutes of continuous dictation). Past the cap the typed text ends with a short bracketed note, and nothing is lost: the full transcript stays in `history/` and can be inserted in one piece with the clipboard hotkey (`Ctrl+Alt+A`). The clipboard paths (`A`/`D`) are not affected.
 

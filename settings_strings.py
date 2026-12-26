@@ -27,7 +27,7 @@ Two wording contracts are load-bearing (mirror them if either source changes):
 # =============================================================================
 # String tables. _EN and _DE MUST carry the identical key set (verified by
 # test_settings_io.check_i18n). Keys are grouped as in the spec's string table;
-# `action.*` keys cover config.DEFAULT_HOTKEYS' 12 action names.
+# `action.*` keys cover config.DEFAULT_HOTKEYS' action names.
 # =============================================================================
 _EN = {
     # ---- shell & rail ----
@@ -190,10 +190,12 @@ _EN = {
     "hotkeys.preset.ctrl_alt.title": "Ctrl+Alt letters — the shipped default",
     "hotkeys.preset.ctrl_alt.body": (
         "Hold Ctrl+Alt and press a letter: W starts the recording, A/D/H/Y deliver "
-        "the transcript, X cancels. This is the author's own setup — Ctrl+Alt "
-        "combinations are rarely claimed by other Windows programs, and they all "
-        "sit on the left half of the keyboard, so start and stop work one-handed "
-        "while the right hand stays on the mouse. Works on every keyboard, laptops "
+        "the transcript, X cancels, P pauses and resumes. This is the author's own "
+        "setup — Ctrl+Alt combinations are rarely claimed by other Windows "
+        "programs, and the keys for starting and stopping sit on the left half of "
+        "the keyboard, so they work one-handed while the right hand stays on the "
+        "mouse. The pause on P takes the second hand, and W resumes a paused "
+        "recording as well. Works on every keyboard, laptops "
         "included, and stays clear of the F-key row that IDEs use for debugging — "
         "the safe all-round choice. The F-keys preset below goes one step further: "
         "recording on a single keypress. Applying this preset is also the way back "
@@ -203,8 +205,8 @@ _EN = {
         "Three F-keys, three families: F8 engine, F9 record, F10 deliver. The bare "
         "key is the everyday move (F9 starts, F10 inserts), Ctrl the important "
         "sibling (cancel, send, switch engine), Ctrl+Alt the rare technical one; "
-        "housekeeping keys (history, self-test, exit) stay the same as in the "
-        "letter preset."),
+        "the pause (Ctrl+Alt+P) and the housekeeping keys (history, self-test, "
+        "exit) stay the same as in the letter preset."),
     "hotkeys.preset.fkeys.caveat": (
         "One caveat: the F5–F11 band carries debug actions in most IDEs — if you "
         "debug a lot, stay on the letter preset or override single keys. On a "
@@ -250,6 +252,7 @@ _EN = {
     "action.stop_recording_no_insert": "Stop + transcribe only (insert later)",
     "action.stop_recording_keyboard": "Stop + insert (simulated typing)",
     "action.cancel_recording": "Cancel recording",
+    "action.pause_recording": "Pause / resume recording",
     "action.retry_last_failed": "Retry last failed transcription",
     "action.switch_api": "Switch engine",
     "action.open_history": "Open history folder",
@@ -636,10 +639,13 @@ _DE = {
     "hotkeys.preset.ctrl_alt.title": "Ctrl+Alt-Buchstaben – der Auslieferungszustand",
     "hotkeys.preset.ctrl_alt.body": (
         "Ctrl+Alt halten und einen Buchstaben drücken: W startet die Aufnahme, "
-        "A/D/H/Y liefern das Transkript ab, X bricht ab. Das ist das eigene Setup "
+        "A/D/H/Y liefern das Transkript ab, X bricht ab, P pausiert die Aufnahme "
+        "und setzt sie fort. Das ist das eigene Setup "
         "des Autors – Ctrl+Alt-Kombinationen sind von anderen Windows-Programmen "
-        "selten belegt, und sie liegen alle auf der linken Tastaturhälfte: Start "
-        "und Stopp gehen einhändig, die rechte Hand bleibt an der Maus. "
+        "selten belegt, und die Tasten für Start und Stopp liegen auf der linken "
+        "Tastaturhälfte: Sie gehen einhändig, die rechte Hand bleibt an der Maus. "
+        "Die Pause auf P braucht die zweite Hand, und eine pausierte Aufnahme "
+        "lässt sich auch mit W fortsetzen. "
         "Funktioniert auf jeder Tastatur, Laptops eingeschlossen, und lässt die "
         "F-Tasten-Reihe frei, die IDEs fürs Debuggen nutzen – die sichere "
         "Allround-Wahl. Das F-Tasten-Schema unten geht noch einen Schritt weiter: "
@@ -650,8 +656,8 @@ _DE = {
         "Drei F-Tasten, drei Familien: F8 Engine, F9 Aufnahme, F10 Abliefern. Die "
         "blanke Taste ist der Alltag (F9 startet, F10 fügt ein), Ctrl der wichtige "
         "Geschwister-Fall (abbrechen, senden, Engine wechseln), Ctrl+Alt der "
-        "seltene technische; die Verwaltungs-Tasten (History, Selbsttest, Beenden) "
-        "bleiben wie im Buchstaben-Schema."),
+        "seltene technische; die Pause (Ctrl+Alt+P) und die Verwaltungs-Tasten "
+        "(History, Selbsttest, Beenden) bleiben wie im Buchstaben-Schema."),
     "hotkeys.preset.fkeys.caveat": (
         "Ein Vorbehalt: Das Band F5–F11 ist in den meisten IDEs mit Debug-Aktionen "
         "belegt – wer viel debuggt, bleibt beim Buchstaben-Schema oder passt "
@@ -696,6 +702,7 @@ _DE = {
     "action.stop_recording_no_insert": "Stopp + nur transkribieren (später einfügen)",
     "action.stop_recording_keyboard": "Stopp + einfügen (simuliertes Tippen)",
     "action.cancel_recording": "Aufnahme abbrechen",
+    "action.pause_recording": "Aufnahme pausieren / fortsetzen",
     "action.retry_last_failed": "Letzte fehlgeschlagene Transkription wiederholen",
     "action.switch_api": "Engine wechseln",
     "action.open_history": "History-Ordner öffnen",
