@@ -75,7 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more than between two runs with the same setting, and on Groq the only one of 14 that
   changed was a near-silent recording. In `config.py`, `DICTATION_LANGUAGES` replaces
   `LANGUAGE` and `SONIOX_LANGUAGE_HINTS` (#8).
-- **The READMEs name Groq's current free limits.** Groq has lowered them: per model, 100
+- **The READMEs and the website name Groq's current free limits.** Groq has lowered them: per model, 100
   requests and two hours of audio a day instead of 2,000 requests and eight hours.
 - **The logo at the top of the website no longer falls apart on phones.** The masthead
   there was live text: block characters in a monospace font. Phones take those
