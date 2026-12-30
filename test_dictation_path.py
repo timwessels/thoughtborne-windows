@@ -24,11 +24,12 @@ reads like what the user would have seen: "up to this " instead of "up to this w
 app cuts off a saved recording but not off a live stream.
 
 What the cases pin: each stop key delivers its own dictation in its own way, also behind
-a slow, failed, silent or cancelled one; pressed outside a recording it inserts the text of
-the last one or nothing, never an older text (#353); Soniox Live receives exactly what is
-recorded, and without it the text comes from the saved file; and the audio survives an exit,
-a kill, a failed save or recovery and a lost microphone. The rescue cases carry the most
-weight, because a broken rescue shows in daily use only once a dictation is gone.
+a slow, failed, silent or cancelled one, and while a lost microphone reconnects; pressed
+outside a recording it inserts the text of the last one or nothing, never an older text
+(#353); Soniox Live receives exactly what is recorded, and without it the text comes from
+the saved file; and the audio survives an exit, a kill, a failed save or recovery and a
+lost microphone. The rescue cases carry the most weight, because a broken rescue shows in
+daily use only once a dictation is gone.
 
 Each case runs in a process of its own, so a failed one can neither disturb the next nor
 hang the run. Every wait is for a state, never for a time; PATIENCE only ends a wait
@@ -176,6 +177,7 @@ class Microphone:
     def __init__(self):
         self.said = deque()
         self.plugged = self.comes_back = True
+        self.opening, self.held = False, None   # held: an Event that opening it waits for
         # Everything said has been read, and the loop has come back for more -- only then
         # is the last chunk filed and passed on.
         self.taken = True
@@ -189,6 +191,10 @@ class Microphone:
         self.plugged, self.comes_back = False, comes_back
 
     def open(self, **kw):
+        self.opening = True
+        if self.held:
+            self.held.wait(PATIENCE)
+        self.opening = False
         if not self.comes_back:
             raise OSError("[Errno -9999] Unanticipated host error")
         self.plugged = True
@@ -701,6 +707,31 @@ def case_a_reconnected_microphone_goes_on_recording():
     desk.settle()
     same(desk.window.got, [("pasted", "before the gap and after it")],
          "what arrived in the window")
+
+
+def case_a_stop_while_the_microphone_reconnects_delivers_the_recording():
+    desk = Desk()
+    recorder = desk.app.audio_recorder
+    desk.dictate("older words", desk.app.on_stop_recording_no_insert)
+    desk.settle()
+    arrived = []
+    for text, comes_back in (("until it came back", True), ("until it was gone", False)):
+        desk.record(text)
+        reopened = desk.mic.held = threading.Event()
+        desk.mic.unplug(comes_back)
+        desk.until(lambda: desk.mic.opening, "the app never opens the microphone again")
+        # In a thread of its own, as in the app: the stop waits for the reconnect to end.
+        stop = threading.Thread(target=desk.app.on_stop_recording_clipboard)
+        stop.start()
+        desk.until(lambda: not (stop.is_alive() and recorder.is_recording),
+                   "the stop key does nothing while the microphone reconnects")
+        reopened.set()
+        stop.join()
+        desk.settle()
+        arrived.append(("pasted", text))
+        same(desk.window.got, arrived, f"what arrived in the window (comes back: {comes_back})")
+    same([heard_in(p) for p in desk.files("voice_*.mp3")],
+         ["older words", "until it came back", "until it was gone"], "the archived audio")
 
 
 CASES = {name.removeprefix("case_"): case for name, case in list(globals().items())

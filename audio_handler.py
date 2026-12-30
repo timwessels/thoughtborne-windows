@@ -1195,11 +1195,9 @@ class AudioRecorder:
                         if self.stream_error_count >= self.max_stream_errors:
                             logger.warning(f"Stream error count reached {self.stream_error_count}, attempting to reinitialize...")
 
-                            # Stop recording temporarily
-                            was_recording = self.recording
-                            self.recording = False
-
-                            # Try to reinitialize
+                            # Try to reinitialize. `recording` is left alone meanwhile:
+                            # the hotkeys read it, so a stop, cancel or pause pressed
+                            # now acts on this recording (#353).
                             if self._reinitialize_stream():
                                 # Poison discipline (#128): a concurrent stop/cancel
                                 # can abandon this session while the >2s reinit holds
@@ -1225,7 +1223,6 @@ class AudioRecorder:
                                         self._close_detached_stream(stream)
                                     return False
                                 logger.info("Stream reinitialized successfully, resuming recording")
-                                self.recording = was_recording
                                 # Don't return False, let it try again next cycle
                                 return True
                             else:
@@ -1236,10 +1233,11 @@ class AudioRecorder:
                                 # flag (the handler must find them pinned). The
                                 # writer keeps running until the handler stops it
                                 # via take_aborted_sidecar(), so it can still
-                                # flush RAM remains. Skipped when was_recording
-                                # is False: a stop/cancel hotkey already ended
-                                # the session and owns frames and writer.
-                                if was_recording:
+                                # flush RAM remains. Skipped when a stop/cancel
+                                # hotkey ended the session meanwhile: it owns
+                                # frames and writer.
+                                if self.recording:
+                                    self.recording = False
                                     self.aborted_frames = self.frames
                                     self.aborted_writer = self._sidecar_writer
                                     self._sidecar_writer = None
@@ -1335,7 +1333,7 @@ class AudioRecorder:
         Only arms the endgame while the session is still live: a stop/cancel
         that already set recording=False owns the frames and writer, so the
         watchdog must not re-capture them -- the same discipline as the
-        vanished-stream guard above and the was_recording gate on the reinit
+        vanished-stream guard above and the gate on the failed reinit
         path. A stop/cancel that wins the race after this check costs at worst a
         duplicate archive (never a loss), the residual race stop_recording()
         already documents."""

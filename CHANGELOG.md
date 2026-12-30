@@ -80,6 +80,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without speech counts as the last one too, even one started by accident: the text before
   it is then only in the history folder (`Ctrl+Alt+6`). A recording cancelled with
   `Ctrl+Alt+X` still does not count (#353).
+- **The keys work while a lost microphone reconnects.** When the microphone drops out during
+  a recording, Thoughtborne opens it again, which takes a second or two. A key pressed in
+  that time was treated as if nothing were being recorded: `Ctrl+Alt+A`, `D` and `H`
+  inserted the previous dictation, `D` with Enter, and the recording went on. Now they end
+  the recording and deliver what was said up to the dropout, and cancel and pause work too
+  (#353).
 - **English dictation works on every engine, with nothing to switch.** Until now every
   request told the service to expect German. ElevenLabs and Soniox returned English
   speech correctly all the same, but the two free Groq engines turned it into broken
