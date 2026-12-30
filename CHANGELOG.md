@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `pause_recording` line with a different one to the file, or use the settings app: move
   the pause to a different combo there first, then give your action its combo again. See
   D-034 (#350).
+- **The test ladder now follows a dictation all the way, from the microphone to the
+  inserted text (#28).** Until now every station was tested on its own, so a mistake
+  between two of them went unnoticed. The new driver, `test_dictation_path.py`, also
+  checks that a recording survives an exit, a crash, a failed save and a lost microphone.
+  One case is still marked as a known failure: with Soniox Live, the text of a second
+  dictation started right after the first can end up in the first one (#251).
 
 ### Changed
 
