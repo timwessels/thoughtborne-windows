@@ -86,6 +86,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   inserted the previous dictation, `D` with Enter, and the recording went on. Now they end
   the recording and deliver what was said up to the dropout, and cancel and pause work too
   (#353).
+- **A text that did not arrive is no longer reported as inserted, and Enter is not
+  pressed.** In some text fields, such as the one in Notepad++, Thoughtborne can measure
+  whether the text arrived. If it had not, even after a second try, the console still
+  showed `OK`, and `Ctrl+Alt+D` pressed Enter in whatever window was in front. Now the
+  console says that the insert failed and names the keys that insert the text again. They
+  do so until the next recording. Browsers, terminals and most chat apps give no usable
+  answer, so nothing changes there (#255).
+- **When another program overwrites the clipboard just before the insert, the dictation is
+  copied again.** Thoughtborne inserts through the clipboard, and another program can
+  write to it between the copy and the paste. Until now, that other text was inserted
+  instead of the dictation, and `Ctrl+Alt+D` sent it off. Now Thoughtborne copies the
+  dictation once more before it pastes. If the clipboard still holds something else after
+  that, it is inserted as before, with a warning in the console (#255).
 - **English dictation works on every engine, with nothing to switch.** Until now every
   request told the service to expect German. ElevenLabs and Soniox returned English
   speech correctly all the same, but the two free Groq engines turned it into broken

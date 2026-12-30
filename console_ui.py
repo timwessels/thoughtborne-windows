@@ -838,13 +838,15 @@ def render_insert_failed(seq, stops, model_label, footer, *, ansi):
     -- paste before type, the default route before the fallback, as on the WAITING
     strip. The two keys are alternatives offered side by side, i.e. a key list and
     not prose: two full combos in one sentence do not fit the frame. The
-    introducing words take their own line so they survive both forms."""
+    introducing words take their own line so they survive both forms. They name a
+    limit because both keys end a running recording, and an ended recording replaces
+    this text as the last one (#353)."""
     seq_part = f" (seq {seq})" if (seq is not None and seq >= 0) else ""
     return [
         dtop(ansi),
         _failed_top("FAILED", f"could not insert{seq_part} -- the transcript is kept", ansi),
         dzone([("WHAT NOW", (BOLD,))], ansi),
-        dline("  insert the last transcript with:", ansi),
+        dline("  until the next recording, insert it with:", ansi),
         *_key_lines(stops, dline, ansi),
         dsep(ansi),
         *_footer_lines(model_label, footer, dline, ansi),

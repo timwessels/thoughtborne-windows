@@ -42,8 +42,6 @@ When you change this path:
     exactly that way. Any other failure is red, and so is a pass, so the entry cannot be
     forgotten.
   - "until #N" marks what the issue #N makes superfluous: delete it there.
-  - Left open on purpose: what follows a paste that provably did not land (#255; this
-    window gives no measurable answer).
 
 Not covered: the start of the program (`run()`: registering hotkeys, arming what an
 earlier run left behind), push-to-talk, the pause, the console's wording, what is said

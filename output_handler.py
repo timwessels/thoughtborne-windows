@@ -594,7 +594,9 @@ class OutputManager:
 
         Returns:
             _InsertOutcome: success flags plus, when the paste failed and we fell
-            back to typing (which is length-capped, #7), what was typed.
+            back to typing (which is length-capped, #7), what was typed. success is
+            also False when a trusted text control proves the text did not arrive
+            (#255); a target that cannot prove it either way counts as inserted.
         """
         try:
             # Wait until user has released all modifier keys
@@ -638,13 +640,23 @@ class OutputManager:
             else:
                 _diag_sample_window("pre-paste-wait", 0.1)
 
-            # Verify clipboard content
+            # Another program can write to the clipboard during the wait above, so a
+            # mismatch gets one fresh copy (#255). Still different: paste as it is, or
+            # a program that rewrites every copy would block all inserts. The copy
+            # stays inside this try -- its error must not end in the typed fallback.
             try:
                 clipboard_check = pyperclip.paste()
+                if clipboard_check != text:
+                    logger.warning(f"Clipboard mismatch! Expected {len(text)} chars, got "
+                                   f"{len(clipboard_check)} chars; copying once more")
+                    pyperclip.copy(text)
+                    _diag_sample_window("pre-paste-wait", 0.1)
+                    clipboard_check = pyperclip.paste()
                 if clipboard_check == text:
                     logger.debug(f"Clipboard verified: content matches ({len(clipboard_check)} chars)")
                 else:
-                    logger.warning(f"Clipboard mismatch! Expected {len(text)} chars, got {len(clipboard_check)} chars")
+                    logger.warning(f"Clipboard still holds other content "
+                                   f"({len(clipboard_check)} chars); pasting it as it is")
             except Exception as e:
                 logger.warning(f"Could not verify clipboard: {e}")
 
@@ -703,10 +715,9 @@ class OutputManager:
                     if focus_class == "Scintilla":
                         _nudge_scintilla_updateui(focus_hwnd)
                         time.sleep(0.1)
-                    # A failed retry send is deliberately not propagated: the
-                    # first Ctrl+V did go out, so the function's contract
-                    # ("insertion attempted") still holds; the verdict below
-                    # records the outcome either way.
+                    # After a retry that could not be sent, nothing is measured
+                    # again: the unchanged length read above stands, and the
+                    # verdict below fails the insert.
                     paste_success = self._paste_via_hotkey()
                     if paste_success:
                         time.sleep(CLIPBOARD_RESTORE_DELAY)
@@ -727,6 +738,7 @@ class OutputManager:
                 except Exception as e:
                     logger.warning(f"Could not restore clipboard: {e}")
 
+            landed = True   # unless a trusted control proves otherwise
             # The verdict reads the length taken before the restore: the one
             # the retry decision rested on, or after a retry its own (#345).
             if len_before is None or len_after is None:
@@ -751,16 +763,17 @@ class OutputManager:
                 delta = len_after - len_before
                 # A negative delta means the paste replaced a longer
                 # selection — that is a landed paste, not a failure.
-                verdict = "PASTE LANDED" if delta != 0 else "PASTE DID NOT LAND"
+                landed = delta != 0
+                verdict = "PASTE LANDED" if landed else "PASTE DID NOT LAND"
                 # Untrusted classes were routed to the elif above; this
                 # branch is trusted-only, so a zero delta is a genuine miss.
-                log = logger.warning if delta == 0 else logger.debug
+                log = logger.debug if landed else logger.warning
                 log(
                     f"[CLIPDIAG verdict] text_length {len_before} -> {len_after} "
                     f"(delta {delta:+d}, pasted text was {len(text)} chars): {verdict}"
                 )
 
-            return _InsertOutcome(success=True)
+            return _InsertOutcome(success=landed)
 
         except Exception as e:
             logger.error(f"Error during clipboard insertion: {e}")

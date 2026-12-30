@@ -17,7 +17,12 @@ What it pins:
     after the first length read: such a control is given time, not a second paste.
   - A second Ctrl+V when a text control's length provably did not change, sent while
     the clipboard still holds the transcript (#29, #225) -- and no third when that one
-    misses too, which the verdict reports as DID NOT LAND.
+    misses too, which the verdict reports as DID NOT LAND and the outcome as failed.
+  - The send variant, through the real output thread (#255): no Enter and a failed
+    insert when the text provably did not arrive, also when a dialog has taken the
+    focus since; Enter when it landed or nobody can tell.
+  - Another program's text on the clipboard before the Ctrl+V: the transcript is copied
+    once more. If that does not help either, the paste goes out all the same (#255).
   - Nothing after the restore -- no window, no wait, no re-read -- while a retry is
     measured before it, with the first paste's re-measure when it lands slowly (#345).
   - A modifier held past the wait leaves the clipboard and the keyboard untouched.
@@ -37,13 +42,13 @@ it processes the keystroke, so a clipboard restored too early shows up as the wr
 text in the target. A case says per Ctrl+V when it lands, or that it never does.
 
 The Win32 diagnostics left in place (`_clipboard_diag`, `_describe_hwnd`) run against
-the null DLL of `test_typed_cap_wiring.py`, where every call answers 0. The Enter of
-the send variant is pressed by the output thread after this method returns and is
-not part of this driver.
+the null DLL of `test_typed_cap_wiring.py`, where every call answers 0.
 """
+import contextlib
 import ctypes
 import logging
 import sys
+import threading
 import types
 
 
@@ -81,6 +86,8 @@ EXISTING = 40                             # characters the control holds beforeh
 FOCUS = 0x1234
 TEXT_CONTROL = "Edit"                     # trusted: its length is the document's
 BROWSER = "Chrome_RenderWidgetHostHWND"   # untrusted: its length is the window title's
+PASTE = ("send", "ctrl+v")
+ENTER = ("send", "return")                # until #257: pyautogui's name for the key
 
 
 # ---- harness ---------------------------------------------------------------
@@ -98,13 +105,20 @@ class InsertRig:
 
     `lands` gives, per Ctrl+V in order, the seconds until the target processes it,
     or None for one it never processes; a Ctrl+V past the end of the list lands at
-    once. `key_down(key)` answers the modifier poll; a case may replace it.
+    once. `key_down(key)` answers the modifier poll and `focus()` names the focused
+    control; a case may replace either. `foreign` is what another program writes to
+    the clipboard, one text per wait before Ctrl+V; `refused` names the copies that
+    raise, as pyperclip does while another program holds the clipboard open (2 = the
+    second one).
     """
 
     def __init__(self, target_class, lands=()):
         self.target_class = target_class
         self.lands = list(lands)
         self.key_down = lambda key: False
+        self.focus = lambda: FOCUS
+        self.foreign, self.refused = [], ()
+        self.copies = 0
         self.now = 0.0
         self.events = []
         self.clipboard = [(self.now, PREVIOUS)]   # (time, content), oldest first
@@ -120,8 +134,13 @@ class InsertRig:
     def _window(self, label, seconds):
         self.events.append(("window", label, seconds))
         self.now += seconds
+        if label == "pre-paste-wait" and self.foreign:
+            self.clipboard.append((self.now, self.foreign.pop(0)))
 
     def _copy(self, text):
+        self.copies += 1
+        if self.copies in self.refused:
+            raise RuntimeError("Error calling OpenClipboard (simulated)")
         self.events.append(("copy", text))
         self.clipboard.append((self.now, text))
 
@@ -161,15 +180,45 @@ class InsertRig:
         return lines[-1] if lines else ""
 
     def run(self, text=TRANSCRIPT):
+        """The insert method alone, on this thread."""
         manager = oh.OutputManager()
-        manager.stop()   # the method runs on this thread; the queue thread is not needed
+        manager.stop()   # the queue thread is not needed
+        with self._fakes():
+            self.outcome = manager._insert_text_via_clipboard(text)
+        return self
+
+    def run_send_variant(self, text=TRANSCRIPT):
+        """The same insert as a send task through the real output thread; returns
+        what that thread reported."""
+        reports, reported = [], threading.Event()
+
+        def on_complete(**kw):
+            reports.append(kw)
+            reported.set()
+
+        with self._fakes():
+            manager = oh.OutputManager(on_task_complete_callback=on_complete)
+            try:
+                manager.add_task(oh.TranscriptionTask(
+                    sequence_number=manager.get_next_sequence_number(),
+                    timestamp="20261230_000000", transcript=text, is_complete=True,
+                    use_clipboard=True, send_after_insert=True))
+                reported.wait(5.0)
+            finally:
+                manager.stop()
+        assert len(reports) == 1, f"expected one report, got {reports}"
+        return reports[0]
+
+    @contextlib.contextmanager
+    def _fakes(self):
         fakes = {
             "time": types.SimpleNamespace(sleep=self._sleep, time=lambda: self.now),
             "pyperclip": types.SimpleNamespace(copy=self._copy,
                                                paste=lambda: self.clipboard[-1][1]),
             "keyboard": types.SimpleNamespace(send=self._send, write=self._write),
+            "pyautogui": types.SimpleNamespace(press=self._send),       # until #257
             "is_key_pressed": self._key,
-            "_diag_focus_window": lambda: FOCUS,
+            "_diag_focus_window": lambda: self.focus(),
             "_window_class": lambda hwnd: self.target_class,
             "_diag_text_length": self._length,
             "_diag_sample_window": self._window,
@@ -181,22 +230,22 @@ class InsertRig:
         for name, fake in fakes.items():
             setattr(oh, name, fake)
         try:
-            self.outcome = manager._insert_text_via_clipboard(text)
+            yield
         finally:
             for name, value in saved.items():
                 setattr(oh, name, value)
             oh.logger.removeHandler(capture)
             oh.logger.setLevel(level)
-        self.log = capture.messages
-        return self
+            self.log = capture.messages
 
 
-def assert_inserted(rig, sends):
+def assert_inserted(rig, sends, landed=True):
     """Copied, pasted `sends` times, then the user's clipboard put back -- and
-    reported as an insert, not as the typed fallback."""
+    reported as an insert, or as a failed one if it did not land; never as the
+    typed fallback."""
     expected = [("copy", TRANSCRIPT)] + [("send", "ctrl+v")] * sends + [("copy", PREVIOUS)]
     assert rig.actions() == expected, f"expected {expected}, got {rig.actions()}"
-    assert rig.outcome.success and not rig.outcome.typed_fallback, rig.outcome
+    assert rig.outcome.success is landed and not rig.outcome.typed_fallback, rig.outcome
 
 
 # ======================================================================
@@ -239,7 +288,7 @@ def test_a_paste_that_did_not_land_is_sent_again_before_the_restore():
 
 def test_a_retry_that_misses_too_is_reported_and_not_repeated():
     rig = InsertRig(TEXT_CONTROL, lands=[None, None]).run()
-    assert_inserted(rig, sends=2)
+    assert_inserted(rig, sends=2, landed=False)
     assert rig.received() == "", f"the target received {rig.received()!r}"
     assert rig.verdict().endswith(": PASTE DID NOT LAND"), rig.verdict()
 
@@ -310,13 +359,90 @@ def test_the_modifiers_are_checked_again_right_before_ctrl_v():
     assert_inserted(rig, sends=1)
     assert rig.landings[0] >= released, f"Ctrl+V sent at {rig.landings[0]} s, Alt still down"
 
-    # Held during a retry: no second Ctrl+V; the first one did go out, so the
-    # insert still counts, and the verdict says the text is not there.
+    # Held during a retry: no second Ctrl+V, and the insert counts as failed --
+    # the text is not there.
     rig = InsertRig(TEXT_CONTROL, lands=[None])
     rig.key_down = lambda key: key == "alt" and ("send", "ctrl+v") in rig.events
     rig.run()
-    assert_inserted(rig, sends=1)
+    assert_inserted(rig, sends=1, landed=False)
     assert rig.verdict().endswith(": PASTE DID NOT LAND"), rig.verdict()
+
+
+# ======================================================================
+# The send variant (#255)
+# ======================================================================
+
+def assert_sent(rig, report):
+    """Reported as inserted and sent, with one Enter, after everything else."""
+    assert (report["event"], report.get("sent")) == ("inserted", True), report
+    assert rig.actions().count(ENTER) == 1 and rig.actions()[-1] == ENTER, rig.actions()
+
+
+def test_enter_follows_a_paste_that_landed_or_that_nobody_can_judge():
+    def answering(after_the_paste):
+        rig = InsertRig(TEXT_CONTROL)
+        measure = rig._length
+        rig._length = lambda hwnd: (after_the_paste(measure(hwnd)) if PASTE in rig.events
+                                    else measure(hwnd))
+        return rig
+
+    for what, rig, pastes in (
+            ("landed", InsertRig(TEXT_CONTROL), 1),
+            ("landed over a longer selection", answering(lambda length: length - 60), 1),
+            ("landed on the retry", InsertRig(TEXT_CONTROL, lands=[None]), 2),
+            ("no usable answer", InsertRig(BROWSER, lands=[None]), 1),
+            ("no answer after the paste", answering(lambda length: None), 1)):
+        report = rig.run_send_variant()
+        assert report["event"] == "inserted", f"{what}: {report}"
+        assert_sent(rig, report)
+        assert rig.actions().count(PASTE) == pastes, f"{what}: {rig.actions()}"
+
+
+def test_no_enter_and_a_failed_insert_when_the_text_provably_did_not_arrive():
+    rig = InsertRig(TEXT_CONTROL, lands=[None, None])
+    report = rig.run_send_variant()
+    assert (report["event"], report.get("kind")) == ("failed", "insertion"), report
+    # The paste, its one retry, the user's clipboard back -- and no Enter.
+    assert rig.actions() == [("copy", TRANSCRIPT), PASTE, PASTE, ("copy", PREVIOUS)], (
+        rig.actions())
+
+
+def test_a_dialog_that_took_the_focus_gets_neither_a_retry_nor_enter():
+    # Seen on 2026-09-06: the paste opened a dialog instead of landing, and Enter
+    # went into it. A lost focus rules out the retry, not the verdict.
+    rig = InsertRig(TEXT_CONTROL, lands=[None])
+    rig.focus = lambda: FOCUS + 1 if PASTE in rig.events else FOCUS
+    report = rig.run_send_variant()
+    assert (report["event"], report.get("kind")) == ("failed", "insertion"), report
+    assert rig.actions() == [("copy", TRANSCRIPT), PASTE, ("copy", PREVIOUS)], (
+        rig.actions())
+
+
+def test_another_programs_copy_is_replaced_before_the_paste():
+    # Written during the wait after the copy: the transcript goes back, and gets the
+    # same wait again before the Ctrl+V.
+    rig = InsertRig(BROWSER)
+    rig.foreign = ["foreign"]
+    assert_sent(rig, rig.run_send_variant())
+    assert rig.received() == TRANSCRIPT, f"the target received {rig.received()!r}"
+    assert rig.actions() == [("copy", TRANSCRIPT), ("copy", TRANSCRIPT), PASTE,
+                             ("copy", PREVIOUS), ENTER], rig.actions()
+    waits = [e for e in rig.events if e[:2] == ("window", "pre-paste-wait")]
+    assert len(waits) == 2 and waits[0] == waits[1], waits
+
+
+def test_a_clipboard_that_stays_foreign_does_not_block_the_insert():
+    # Rewritten again, or held open so that the second copy raises: the paste goes out
+    # as it is, never through the typed fallback.
+    for foreign, refused in ((["rewritten", "rewritten"], ()), (["rewritten"], (2,))):
+        rig = InsertRig(BROWSER)
+        rig.foreign, rig.refused = foreign, refused
+        report = rig.run_send_variant()
+        assert_sent(rig, report)
+        assert "mode" not in report, f"reported as typed: {report}"
+        assert rig.received() == "rewritten", f"the target received {rig.received()!r}"
+        assert rig.actions()[-3:] == [PASTE, ("copy", PREVIOUS), ENTER], rig.actions()
+        assert not any(e[0] == "write" for e in rig.events), rig.actions()
 
 
 CASES = [
@@ -328,6 +454,11 @@ CASES = [
     test_nothing_waits_after_the_restore_and_a_retry_is_measured_before_it,
     test_a_held_modifier_leaves_clipboard_and_keyboard_alone,
     test_the_modifiers_are_checked_again_right_before_ctrl_v,
+    test_enter_follows_a_paste_that_landed_or_that_nobody_can_judge,
+    test_no_enter_and_a_failed_insert_when_the_text_provably_did_not_arrive,
+    test_a_dialog_that_took_the_focus_gets_neither_a_retry_nor_enter,
+    test_another_programs_copy_is_replaced_before_the_paste,
+    test_a_clipboard_that_stays_foreign_does_not_block_the_insert,
 ]
 
 
