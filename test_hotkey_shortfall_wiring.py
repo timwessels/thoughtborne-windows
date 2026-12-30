@@ -55,7 +55,7 @@ from pathlib import Path
 # ---- Windows-only / third-party modules the import chain needs, faked exactly as
 # in test_hotkey_suspend_wiring.py: audio_handler pulls in msvcrt/pyaudio,
 # hotkey_manager and output_handler configure argtypes on ctypes.windll handles at
-# import, output_handler imports keyboard/pyperclip/pyautogui. None of it is
+# import, output_handler imports keyboard/pyperclip. None of it is
 # exercised here -- only enough to let the real methods run off Windows.
 import subprocess  # noqa: E402,F401
 import soundfile   # noqa: E402,F401
@@ -92,7 +92,7 @@ class _FakeDLLNamespace:
 ctypes.windll = _FakeDLLNamespace()
 ctypes.WinDLL = lambda *a, **k: _AnyCallable()
 
-for _mod in ("keyboard", "pyperclip", "pyautogui"):
+for _mod in ("keyboard", "pyperclip"):
     sys.modules.setdefault(_mod, types.ModuleType(_mod))
 
 # transcriber imports `Groq` and `AuthenticationError` at module level. The real

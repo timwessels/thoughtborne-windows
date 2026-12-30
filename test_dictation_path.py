@@ -12,7 +12,7 @@ file, the WAV/MP3/transcript files, the output thread, the clipboard insert and 
 Soniox Live client with its threads. Only the edges are fakes:
 
   Microphone    PyAudio and its stream
-  Window        the program in front: `keyboard`, `pyperclip`, `pyautogui`
+  Window        the program in front: `keyboard`, `pyperclip`
   LiveService   the far end of Soniox Live's WebSocket
   FileService   a file engine. The requests of the real ones are other drivers' ground.
 
@@ -89,11 +89,10 @@ class _FakeDLLNamespace:
 
 ctypes.windll = _FakeDLLNamespace()
 ctypes.WinDLL = lambda *a, **k: _AnyCallable()
-for _name in ("keyboard", "pyperclip", "pyaudio", "msvcrt",
-              "pyautogui"):                                     # until #257: pyautogui
+for _name in ("keyboard", "pyperclip", "pyaudio", "msvcrt"):
     sys.modules.setdefault(_name, types.ModuleType(_name))
-keyboard, pyperclip, pyaudio, msvcrt, pyautogui = (
-    sys.modules[n] for n in ("keyboard", "pyperclip", "pyaudio", "msvcrt", "pyautogui"))
+keyboard, pyperclip, pyaudio, msvcrt = (
+    sys.modules[n] for n in ("keyboard", "pyperclip", "pyaudio", "msvcrt"))
 pyaudio.paInt16, pyaudio.get_sample_size = 16, lambda fmt: 2
 msvcrt.LK_NBLCK, msvcrt.LK_UNLCK, msvcrt.locking = 0, 0, lambda *a: None
 
@@ -240,7 +239,7 @@ class Window:
     def press(self, key):
         if key == "ctrl+v":
             self.got.append(("pasted", self.clipboard))
-        elif key in ("enter", "return"):                        # until #257: "return"
+        elif key == "enter":
             self.got.append("Enter")
         else:
             self.got.append(("pressed", key))
@@ -326,7 +325,6 @@ class Desk:
         os.chdir(DISK)                                  # the app's temp files go there
         pyaudio.PyAudio = lambda: self.mic
         keyboard.send, keyboard.write = self.window.press, self.window.write
-        pyautogui.press = self.window.press                     # until #257
         pyperclip.copy, pyperclip.paste = self.window.copy, self.window.paste
         for name in ("websockets", "websockets.sync", "websockets.sync.client"):
             sys.modules[name] = types.ModuleType(name)
@@ -532,7 +530,7 @@ def case_without_a_microphone_no_older_dictation_is_inserted_again():
 def case_a_failed_dictation_can_be_retried():
     desk = Desk()
     desk.file.down = True
-    desk.dictate("lost words", desk.app.on_stop_recording_clipboard)
+    desk.dictate("lost words", desk.app.on_stop_recording_send)  # no text, so no Enter either
     desk.settle()
     desk.file.down = False
     desk.dictate("next words", desk.app.on_stop_recording_clipboard)
@@ -548,7 +546,7 @@ def case_a_failed_dictation_can_be_retried():
 
 def case_a_silent_dictation_does_not_block_the_next():
     desk = Desk()
-    desk.dictate("", desk.app.on_stop_recording_clipboard)
+    desk.dictate("", desk.app.on_stop_recording_send)            # no text, so no Enter either
     desk.dictate("next words", desk.app.on_stop_recording_clipboard)
     desk.settle()
     same(desk.window.got, [("pasted", "next words")], "what arrived in the window")

@@ -20,7 +20,9 @@ What it pins:
     misses too, which the verdict reports as DID NOT LAND and the outcome as failed.
   - The send variant, through the real output thread (#255): no Enter and a failed
     insert when the text provably did not arrive, also when a dialog has taken the
-    focus since; Enter when it landed or nobody can tell.
+    focus since; Enter when it landed or nobody can tell. One Enter, 0.2 s after
+    everything else -- the same for a text that is typed, on the typed route or
+    because the copy failed, and none when the typing fails (#257).
   - Another program's text on the clipboard before the Ctrl+V: the transcript is copied
     once more. If that does not help either, the paste goes out all the same (#255).
   - Nothing after the restore -- no window, no wait, no re-read -- while a retry is
@@ -73,7 +75,7 @@ ctypes.windll = _FakeDLLNamespace()
 ctypes.WinDLL = lambda *a, **k: _AnyCallable()
 
 # setdefault, never assignment -- see test_typed_cap_wiring.py for why.
-for _mod in ("keyboard", "pyperclip", "pyautogui"):
+for _mod in ("keyboard", "pyperclip"):
     sys.modules.setdefault(_mod, types.ModuleType(_mod))
 
 logging.getLogger("Thoughtborne").setLevel(logging.CRITICAL)
@@ -87,7 +89,7 @@ FOCUS = 0x1234
 TEXT_CONTROL = "Edit"                     # trusted: its length is the document's
 BROWSER = "Chrome_RenderWidgetHostHWND"   # untrusted: its length is the window title's
 PASTE = ("send", "ctrl+v")
-ENTER = ("send", "return")                # until #257: pyautogui's name for the key
+ENTER = ("send", "enter")
 
 
 # ---- harness ---------------------------------------------------------------
@@ -187,9 +189,9 @@ class InsertRig:
             self.outcome = manager._insert_text_via_clipboard(text)
         return self
 
-    def run_send_variant(self, text=TRANSCRIPT):
-        """The same insert as a send task through the real output thread; returns
-        what that thread reported."""
+    def run_send_variant(self, use_clipboard=True):
+        """The insert as a send task through the real output thread, typed instead
+        with `use_clipboard=False`; returns what that thread reported."""
         reports, reported = [], threading.Event()
 
         def on_complete(**kw):
@@ -201,8 +203,8 @@ class InsertRig:
             try:
                 manager.add_task(oh.TranscriptionTask(
                     sequence_number=manager.get_next_sequence_number(),
-                    timestamp="20261230_000000", transcript=text, is_complete=True,
-                    use_clipboard=True, send_after_insert=True))
+                    timestamp="20261230_000000", transcript=TRANSCRIPT, is_complete=True,
+                    use_clipboard=use_clipboard, send_after_insert=True))
                 reported.wait(5.0)
             finally:
                 manager.stop()
@@ -216,7 +218,6 @@ class InsertRig:
             "pyperclip": types.SimpleNamespace(copy=self._copy,
                                                paste=lambda: self.clipboard[-1][1]),
             "keyboard": types.SimpleNamespace(send=self._send, write=self._write),
-            "pyautogui": types.SimpleNamespace(press=self._send),       # until #257
             "is_key_pressed": self._key,
             "_diag_focus_window": lambda: self.focus(),
             "_window_class": lambda hwnd: self.target_class,
@@ -373,9 +374,11 @@ def test_the_modifiers_are_checked_again_right_before_ctrl_v():
 # ======================================================================
 
 def assert_sent(rig, report):
-    """Reported as inserted and sent, with one Enter, after everything else."""
+    """Reported as inserted and sent, with one Enter: the last thing done, after a
+    pause that gives the target time to take the text in."""
     assert (report["event"], report.get("sent")) == ("inserted", True), report
-    assert rig.actions().count(ENTER) == 1 and rig.actions()[-1] == ENTER, rig.actions()
+    assert rig.actions().count(ENTER) == 1, rig.actions()
+    assert rig.events[-2:] == [("sleep", 0.2), ENTER], rig.events[-3:]
 
 
 def test_enter_follows_a_paste_that_landed_or_that_nobody_can_judge():
@@ -445,6 +448,34 @@ def test_a_clipboard_that_stays_foreign_does_not_block_the_insert():
         assert not any(e[0] == "write" for e in rig.events), rig.actions()
 
 
+def test_enter_follows_a_typed_text_too():
+    # The typed route, and the clipboard route typing because the copy failed.
+    for use_clipboard, refused in ((False, ()), (True, (1,))):
+        rig = InsertRig(BROWSER)
+        rig.refused = refused
+        report = rig.run_send_variant(use_clipboard)
+        assert_sent(rig, report)
+        assert report["mode"] == "typing", report
+        assert rig.actions() == [("write", TRANSCRIPT), ENTER], rig.actions()
+
+
+def test_no_enter_when_the_typing_failed():
+    def broken(text):
+        raise OSError("nothing typed (simulated)")
+
+    held, typed, fallback = (InsertRig(BROWSER) for _ in range(3))
+    held.key_down = lambda key: key == "alt"
+    typed._write = fallback._write = broken
+    fallback.refused = (1,)
+    for what, rig, use_clipboard in (("a modifier stays down", held, False),
+                                     ("the typed route fails", typed, False),
+                                     ("the fallback fails", fallback, True)):
+        report = rig.run_send_variant(use_clipboard)
+        assert (report["event"], report.get("kind")) == ("failed", "insertion"), (
+            f"{what}: {report}")
+        assert rig.actions() == [], f"{what}: {rig.actions()}"
+
+
 CASES = [
     test_the_transcript_is_pasted_before_the_clipboard_is_restored,
     test_a_paste_that_lands_is_sent_once,
@@ -459,6 +490,8 @@ CASES = [
     test_a_dialog_that_took_the_focus_gets_neither_a_retry_nor_enter,
     test_another_programs_copy_is_replaced_before_the_paste,
     test_a_clipboard_that_stays_foreign_does_not_block_the_insert,
+    test_enter_follows_a_typed_text_too,
+    test_no_enter_when_the_typing_failed,
 ]
 
 

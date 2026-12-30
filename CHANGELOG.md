@@ -70,6 +70,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   adds that English comes out in very good quality too, says the free route is Whisper
   through Groq, and sets its two key phrases in bold.
 
+### Removed
+
+- **The `pyautogui` library is gone, and an install no longer has to build packages from
+  source.** The library was there for a single keystroke, the Enter that sends the text
+  after `Ctrl+Alt+D`. The `keyboard` library, which already presses the `Ctrl+V` before
+  it, now presses that Enter too, and the key works as before. A new install brings seven
+  packages fewer, or eight on Python 3.11, where the image library Pillow came along
+  unused. Six of them are published only as source code and had to be built on the user's
+  machine. What is left comes ready-made on a PC with an Intel or AMD processor; on
+  Windows on ARM, PyAudio still has no ready-made package (#257).
+
 ### Fixed
 
 - **A stop key no longer inserts the text of an older recording.** Pressed while nothing

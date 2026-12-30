@@ -95,10 +95,6 @@ leaves no marker.
     one. The same tokens in a session still open are the control. The transcriber
     the fallback chain and a paused recording share is built once, and a failing
     build stays an errored fallback, never a raise.
-
-Plus two import-side guards, outside the marker story: importing
-`output_handler` must leave pyautogui's corner fail-safe off (#241) and its
-trailing pause at zero (#345).
 """
 import sys
 import types
@@ -153,7 +149,7 @@ config.LOG_FILE = _LOG_DIR / "thoughtborne.log"
 # off-Windows, so a few more Windows-only / GUI modules get faked here: the
 # hotkey_manager and output_handler modules configure argtypes/restype on
 # ctypes.windll / ctypes.WinDLL handles at import, and output_handler pulls in
-# keyboard/pyperclip/pyautogui; transcriber imports groq. None of that is
+# keyboard/pyperclip; transcriber imports groq. None of that is
 # exercised -- only enough to let the pure routing logic run.
 class _AnyCallable:
     def __call__(self, *a, **k):
@@ -172,7 +168,7 @@ class _FakeDLLNamespace:
 ctypes.windll = _FakeDLLNamespace()
 ctypes.WinDLL = lambda *a, **k: _AnyCallable()
 
-for _mod in ("keyboard", "pyperclip", "pyautogui"):
+for _mod in ("keyboard", "pyperclip"):
     sys.modules.setdefault(_mod, types.ModuleType(_mod))
 _fake_groq = types.ModuleType("groq")
 _fake_groq.Groq = type("Groq", (), {"__init__": lambda self, *a, **k: None})
@@ -2092,28 +2088,6 @@ def test_output_manager_forwards_reason_provider_inconclusive():
     assert captured.get("inconclusive") is False, f"inconclusive must forward to the callback: {captured}"
 
 
-def test_pyautogui_failsafe_off_after_import():
-    """#241: importing output_handler must switch pyautogui's corner fail-safe off.
-    Left on, a pointer resting in a screen corner makes the post-insert Enter press
-    raise, and the insertion handler reports an insert that already landed as a red
-    failure. The assignment lands on the stub module installed at the top of this
-    file, which makes this the ladder's only guard against the line vanishing --
-    e.g. while replacing pyautogui (#257)."""
-    failsafe = getattr(sys.modules["pyautogui"], "FAILSAFE", "<unset>")
-    assert failsafe is False, \
-        f"output_handler must set pyautogui.FAILSAFE = False at import (#241); got {failsafe!r}"
-
-
-def test_pyautogui_pause_zero_after_import():
-    """#345: importing output_handler must set pyautogui's PAUSE to 0. Left at its
-    default, every pyautogui call sleeps 0.1 s after it returns -- after the Enter of
-    the send variant, a wait that only holds back the console's report and the next
-    insert. Same stub-module reading as the fail-safe guard above."""
-    pause = getattr(sys.modules["pyautogui"], "PAUSE", "<unset>")
-    assert pause == 0, \
-        f"output_handler must set pyautogui.PAUSE = 0 at import (#345); got {pause!r}"
-
-
 # ---- the retry key without a failed recording (D-001, 2026-12-26 addendum) ---
 
 def test_retry_key_does_nothing_before_the_first_recording():
@@ -2279,10 +2253,6 @@ CASES = [
     # #159 provider-family token + the sink->task->callback propagation
     test_error_provider_maps_family,
     test_output_manager_forwards_reason_provider_inconclusive,
-    # #241 the corner fail-safe stays off (a landed insert must not report red)
-    test_pyautogui_failsafe_off_after_import,
-    # #345 and its trailing pause is zero (no wait after the Enter)
-    test_pyautogui_pause_zero_after_import,
 ]
 
 

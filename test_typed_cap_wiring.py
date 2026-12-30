@@ -19,7 +19,7 @@ Nothing is capped that fits, either: an ordinary transcript must arrive byte for
 byte and be reported untruncated, which is what keeps a future "just cap
 everything" from passing.
 
-`output_handler` loads Win32 DLLs and imports keyboard/pyperclip/pyautogui, so
+`output_handler` loads Win32 DLLs and imports keyboard/pyperclip, so
 those are faked here (the pattern of `test_retry_marker_lifecycle.py`) and the
 collaborators the two routes really use are swapped in as module globals of
 `output_handler` afterwards. Everything below those fakes is the shipped code.
@@ -59,11 +59,8 @@ ctypes.windll = _FakeDLLNamespace()
 ctypes.WinDLL = lambda *a, **k: _AnyCallable()
 
 # setdefault, never assignment: under pytest another driver may already have
-# installed these stubs and imported output_handler against them. The #241 guard
-# in test_retry_marker_lifecycle reads sys.modules["pyautogui"].FAILSAFE at run
-# time -- swapping that module object out here would blank the flag and turn a
-# green guard red for reasons that have nothing to do with the product.
-for _mod in ("keyboard", "pyperclip", "pyautogui"):
+# installed these stubs and imported output_handler against them.
+for _mod in ("keyboard", "pyperclip"):
     sys.modules.setdefault(_mod, types.ModuleType(_mod))
 
 # Silence before the import: the routes below log warnings/errors by design

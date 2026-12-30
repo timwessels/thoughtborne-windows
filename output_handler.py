@@ -9,7 +9,8 @@ This module manages text output and clipboard operations including:
 - Auto-insert toggle (process only, insert later)
 
 Windows Adaptations:
-- Uses keyboard module for keyboard.write() and keyboard.send() (text output)
+- Uses keyboard module for keyboard.write() and keyboard.send() (text output, and
+  the Enter of the send variant)
 - Active modifier key polling with GetAsyncKeyState via is_key_pressed() (hook-free)
 
 What the two insert routes send is what D-030's hotkey rejection set rests on:
@@ -30,16 +31,6 @@ from ctypes import wintypes
 import keyboard
 import pyperclip
 from hotkey_manager import is_key_pressed
-import pyautogui
-# pyautogui is here for a single keystroke: the Enter press after an insert. Its
-# corner fail-safe aborts runaway mouse automation, which this tool never runs --
-# what it actually did was raise on that Enter press whenever the pointer happened
-# to rest in a screen corner, so the insertion handler reported an insert that had
-# already landed as a red failure (#241). And it sleeps PAUSE (0.1 s by default)
-# after every call, which after the Enter only held back the console's report and
-# the next insert (#345).
-pyautogui.FAILSAFE = False
-pyautogui.PAUSE = 0
 from dataclasses import dataclass
 from typing import Optional, Dict, Deque, List
 from collections import deque
@@ -56,7 +47,7 @@ logger = logging.getLogger('Thoughtborne.OutputHandler')
 # ===== CLIPBOARD/FOCUS DIAGNOSTICS (#29) =====
 # Observation only, DEBUG/file-only. Private WinDLL instances so the
 # argtypes/restype below can't interfere with the cached ctypes.windll
-# function objects that pyperclip / keyboard / pyautogui configure.
+# function objects that pyperclip / keyboard configure.
 _diag_user32 = ctypes.WinDLL("user32", use_last_error=True)
 _diag_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
@@ -899,7 +890,8 @@ class OutputManager:
                                 if task.send_after_insert:
                                     logger.debug(f"Pressing Enter to send message (Seq: {task.sequence_number})")
                                     time.sleep(0.2)  # Short pause for safety
-                                    pyautogui.press('return')
+                                    with self.keyboard_lock:
+                                        keyboard.send('enter')
                                     logger.debug(f"Text sent via Enter key (Seq: {task.sequence_number})")
 
                                 # Call completion callback if registered
@@ -966,7 +958,8 @@ class OutputManager:
                             if task.send_after_insert:
                                 logger.debug(f"Pressing Enter to send message (Seq: {task.sequence_number})")
                                 time.sleep(0.2)  # Short pause for safety
-                                pyautogui.press('return')
+                                with self.keyboard_lock:
+                                    keyboard.send('enter')
                                 logger.debug(f"Text sent via Enter key (Seq: {task.sequence_number})")
 
                             # Call completion callback if registered

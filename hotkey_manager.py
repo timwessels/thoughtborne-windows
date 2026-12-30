@@ -67,7 +67,7 @@ WM_APP_RESUME_HOTKEYS = WM_APP + 2
 # LastError after each call, so the RegisterHotKey failure path can read the real
 # code via get_last_error() -- 1409 "already registered by another application"
 # instead of a stale 0 (#165). It also de-shares our argtypes/restype from the
-# ctypes.windll cache that keyboard/pyperclip/pyautogui mutate.
+# ctypes.windll cache that keyboard/pyperclip mutate.
 user32 = ctypes.WinDLL('user32', use_last_error=True)
 kernel32 = ctypes.windll.kernel32
 

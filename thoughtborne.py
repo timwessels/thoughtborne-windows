@@ -375,7 +375,7 @@ def _enable_vt_mode() -> bool:
         import ctypes
         # Private WinDLL instance on purpose (same pattern as the #29
         # diagnostics): never touch the shared ctypes.windll function objects
-        # that pyperclip/keyboard/pyautogui configure.
+        # that pyperclip/keyboard configure.
         kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
         # Full signatures: without restype ctypes assumes c_int and would
         # truncate a 64-bit HANDLE.
