@@ -33,6 +33,10 @@ What it pins:
     real signature defaults; the Y flow's missing wait list, missing
     insert-later branch and missing debounce slot; the push-to-talk stop end to
     end in all four insert modes.
+  - A press outside a recording that finds no text says so in one console line
+    (#353): that the last recording is still being transcribed, or that it has no
+    text, with the effective history key. Which text there is to find is
+    test_dictation_path.py's.
   - Each stop action debounces only ITS own insert-last-text branch. The old two
     flags were shared across actions, so a stop with one hotkey swallowed
     another's insert for two seconds; the cross case is pinned as *working* now.
@@ -272,14 +276,16 @@ class _FakeOutput:
     def __init__(self):
         self.inserts = []   # insert_last_transcript kwargs, in call order
         self.tasks = []
+        self.has_text = True
 
     def insert_last_transcript(self, **kwargs):
         self.inserts.append(kwargs)
+        return self.has_text
 
     def add_task(self, task):
         self.tasks.append(task)
 
-    def update_last_transcript(self, transcript):
+    def update_last_transcript(self, transcript, sequence_number=None):
         pass
 
 
@@ -366,6 +372,7 @@ class _FakeApp:
         self.processing_counter = 0
         self._last_failed_lock = threading.Lock()
         self._last_failed = None
+        self.active_threads = []
         self.starts = []   # start_processing_thread kwargs, in call order
         self.blocks = []   # the block builders handed to _emit_block, in call order
 
@@ -622,6 +629,33 @@ def test_insert_later_branch_delivers_its_mode_flags():
         effective = _effective(app.inserts[-1], _ILT_DEFAULTS)
         for flag, value in flags.items():
             assert effective[flag] is value, (action, flag, effective)
+
+
+def test_a_press_that_inserts_nothing_says_why():
+    done, running = (types.SimpleNamespace(is_alive=lambda alive=alive: alive)
+                     for alive in (False, True))
+    no_text = "Nothing inserted -- no text from last recording (history: Shift+F8)"
+    for has_text, threads, expected in (
+            (False, [], [no_text]),                 # right after the start
+            (False, [done], [no_text]),
+            (False, [done, running],
+             ["Nothing inserted -- last recording is still being transcribed"]),
+            (True, [running], [])):
+        app = _FakeApp()
+        app.output_manager.has_text, app.active_threads = has_text, threads
+        with scheme(open_history='shift+f8'), captured_logs() as messages:
+            _stop(app, 'stop_recording_clipboard')
+        assert messages == expected, f"the console says {messages}, not {expected}"
+
+    # Y never inserts here, and a stop key still inside its debounce window was not
+    # pressed for an insert: neither has anything to explain.
+    app = _FakeApp(recording=True)
+    app.output_manager.has_text = False
+    with scheme(), captured_logs() as messages:
+        _stop(app, 'stop_recording_clipboard')      # stops the recording
+        _stop(app, 'stop_recording_clipboard')
+        _stop(app, 'stop_recording_no_insert')
+    assert not [m for m in messages if 'Nothing inserted' in m], messages
 
 
 def test_ptt_stop_delivers_the_handover_and_its_mode_kwargs():
@@ -1075,6 +1109,7 @@ CASES = [
     test_deliver_matrix_of_the_four_stop_flows,
     test_no_insert_flow_never_inserts_later,
     test_insert_later_branch_delivers_its_mode_flags,
+    test_a_press_that_inserts_nothing_says_why,
     test_ptt_stop_delivers_the_handover_and_its_mode_kwargs,
     test_stop_debounces_its_own_insert_later,
     test_stop_no_longer_swallows_another_actions_insert,

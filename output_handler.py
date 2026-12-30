@@ -416,8 +416,9 @@ class OutputManager:
         self.immediate_counter = 0
         self.immediate_lock = threading.Lock()
 
-        self.last_transcript = ""
-        self.transcript_lock = threading.Lock()
+        # What a stop key inserts outside a recording: the text of the recording
+        # numbered last, or "" while that one has none (#353).
+        self.last_transcript = ""       # guarded by sequence_lock
 
         self.transcript_history: Deque[str] = deque(maxlen=TRANSCRIPT_HISTORY_SIZE)
         self.history_lock = threading.Lock()
@@ -435,10 +436,12 @@ class OutputManager:
         logger.info("Output manager initialized and started", extra=FILE_ONLY)
 
     def get_next_sequence_number(self) -> int:
-        """Get the next sequence number (thread-safe)"""
+        """Number a recording that is about to go to an engine (thread-safe). It is
+        the last recording from here on, so the text of the one before is dropped."""
         with self.sequence_lock:
             current = self.sequence_counter
             self.sequence_counter += 1
+            self.last_transcript = ""
             return current
 
     def get_next_immediate_sequence_number(self) -> int:
@@ -467,21 +470,23 @@ class OutputManager:
                 return True
             return any(t.is_complete for t in self.output_queue.values())
 
-    def update_last_transcript(self, text: str):
-        """Update the last transcript (thread-safe)"""
-        with self.transcript_lock:
-            self.last_transcript = text
+    def update_last_transcript(self, text: str, sequence_number: Optional[int] = None):
+        """Update the last transcript (thread-safe). A text given with the number of
+        its recording counts only while no newer recording has been numbered."""
+        with self.sequence_lock:
+            if sequence_number in (None, self.sequence_counter - 1):
+                self.last_transcript = text
 
         with self.history_lock:
             self.transcript_history.append(text)
 
     def get_last_transcript(self) -> str:
         """Get the last transcript (thread-safe)"""
-        with self.transcript_lock:
+        with self.sequence_lock:
             return self.last_transcript
 
-    def insert_last_transcript(self, use_clipboard: bool = False, wait_for_keys: List[str] = None, send_after_insert: bool = False):
-        """Insert the last transcript via the queue"""
+    def insert_last_transcript(self, use_clipboard: bool = False, wait_for_keys: List[str] = None, send_after_insert: bool = False) -> bool:
+        """Insert the last transcript via the queue. Returns False when there is none."""
         transcript = self.get_last_transcript()
 
         if transcript:
@@ -503,6 +508,7 @@ class OutputManager:
                 send_after_insert=send_after_insert
             )
             self.add_task(task)
+        return bool(transcript)
 
     def _ensure_no_modifiers_pressed(self, max_wait=2.0):
         """

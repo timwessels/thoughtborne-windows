@@ -24,10 +24,11 @@ reads like what the user would have seen: "up to this " instead of "up to this w
 app cuts off a saved recording but not off a live stream.
 
 What the cases pin: each stop key delivers its own dictation in its own way, also behind
-a slow, failed, silent or cancelled one; Soniox Live receives exactly what is recorded, and
-without it the text comes from the saved file; and the audio survives an exit, a kill, a
-failed save or recovery and a lost microphone. The rescue cases carry the most weight,
-because a broken rescue shows in daily use only once a dictation is gone.
+a slow, failed, silent or cancelled one; pressed outside a recording it inserts the text of
+the last one or nothing, never an older text (#353); Soniox Live receives exactly what is
+recorded, and without it the text comes from the saved file; and the audio survives an exit,
+a kill, a failed save or recovery and a lost microphone. The rescue cases carry the most
+weight, because a broken rescue shows in daily use only once a dictation is gone.
 
 Each case runs in a process of its own, so a failed one can neither disturb the next nor
 hang the run. Every wait is for a state, never for a time; PATIENCE only ends a wait
@@ -40,9 +41,8 @@ When you change this path:
     exactly that way. Any other failure is red, and so is a pass, so the entry cannot be
     forgotten.
   - "until #N" marks what the issue #N makes superfluous: delete it there.
-  - Left open on purpose: what a stop key inserts while the last recording is still being
-    transcribed or has failed (#353), and what follows a paste that provably did not land
-    (#255; this window gives no measurable answer).
+  - Left open on purpose: what follows a paste that provably did not land (#255; this
+    window gives no measurable answer).
 
 Not covered: the start of the program (`run()`: registering hotkeys, arming what an
 earlier run left behind), push-to-talk, the pause, the console's wording, what is said
@@ -364,6 +364,21 @@ class Desk:
         assert self.app.recording_thread.is_alive(), (
             "the recording loop died: no more dictation until a restart")
 
+    def inserted_again(self):
+        """What the send key inserts, pressed while nothing is recording. The console has
+        to say so when that is nothing, and only then."""
+        def told():
+            return LOG.read_text(encoding="utf-8").count("Nothing inserted")
+
+        before, told_before = len(self.window.got), told()
+        self.app.on_stop_recording_send()
+        self.until(lambda: not self.app.output_manager.has_pending_output(),
+                   "the text to insert again never arrives")
+        got = self.window.got[before:]
+        same(told() - told_before, 0 if got else 1,
+             f"lines saying that nothing was inserted, for a press that inserted {got}")
+        return got
+
     def files(self, pattern):
         return sorted(DISK.rglob(pattern))
 
@@ -423,6 +438,91 @@ def case_a_slow_dictation_is_not_overtaken():
     desk.settle()
     same(desk.window.got, [("pasted", "the slow one"), ("pasted", "quick one")],
          "what arrived in the window")
+    same(desk.inserted_again(), [("pasted", "quick one"), "Enter"],
+         "inserted again, although the slow one was transcribed last")
+
+
+def case_only_the_last_dictation_is_inserted_again():
+    desk = Desk()
+    app = desk.app
+    same(desk.inserted_again(), [], "inserted before anything was dictated")
+    desk.dictate("first words", app.on_stop_recording_clipboard)
+    desk.settle()
+    for _ in range(2):
+        same(desk.inserted_again(), [("pasted", "first words"), "Enter"], "inserted again")
+
+    answer = desk.file.held["next words"] = threading.Event()
+    desk.dictate("next words", app.on_stop_recording_no_insert)
+    same(desk.inserted_again(), [], "inserted while the last dictation is still transcribed")
+    answer.set()
+    desk.settle()
+    same(desk.inserted_again(), [("pasted", "next words"), "Enter"],
+         "inserted once the last dictation is transcribed")
+
+    desk.file.down = True
+    desk.dictate("lost words", app.on_stop_recording_clipboard)
+    desk.settle()
+    same(desk.inserted_again(), [], "inserted after the last dictation failed")
+    desk.file.down = False
+    app.on_retry_last_failed()
+    desk.settle()
+    same(desk.inserted_again(), [("pasted", "lost words"), "Enter"],
+         "inserted after the retry of the failed dictation")
+
+    desk.dictate("", app.on_stop_recording_clipboard)
+    desk.settle()
+    same(desk.inserted_again(), [], "inserted after a silent recording")
+
+
+def case_an_older_dictation_done_first_is_not_inserted_again():
+    desk = Desk()
+    older, newer = threading.Event(), threading.Event()
+    desk.file.held = {"older words": older, "newer words": newer}
+    desk.dictate("older words", desk.app.on_stop_recording_no_insert)
+    desk.dictate("newer words", desk.app.on_stop_recording_no_insert)
+    older.set()
+    desk.until(lambda: sum(t.is_alive() for t in desk.app.active_threads) < 2,
+               "the older dictation never gets done")
+    same(desk.inserted_again(), [], "inserted while the newer dictation is still transcribed")
+    newer.set()
+    desk.settle()
+    same(desk.inserted_again(), [("pasted", "newer words"), "Enter"],
+         "inserted once both are transcribed")
+
+
+def case_a_slow_retry_is_not_inserted_again_after_a_newer_dictation():
+    desk = Desk()
+    desk.file.down = True
+    desk.dictate("lost words", desk.app.on_stop_recording_clipboard)
+    desk.settle()
+    desk.file.down = False
+    answer = desk.file.held["lost words"] = threading.Event()
+    desk.app.on_retry_last_failed()
+    desk.dictate("newer words", desk.app.on_stop_recording_clipboard)
+    desk.until(lambda: sum(t.is_alive() for t in desk.app.active_threads) < 2,
+               "the newer dictation is not transcribed while the retry still is")
+    answer.set()
+    desk.settle()
+    same(desk.inserted_again(), [("pasted", "newer words"), "Enter"],
+         "inserted again, although the retry was transcribed last")
+
+
+def case_without_a_microphone_no_older_dictation_is_inserted_again():
+    desk = Desk()
+    app = desk.app
+    desk.dictate("first words", app.on_stop_recording_no_insert)
+    desk.settle()
+    desk.record("up to this word", click=False)
+    desk.mic.unplug(comes_back=False)
+    desk.until(lambda: desk.files("*.needsretry"), "the lost recording is never saved")
+    same(desk.inserted_again(), [], "inserted after the microphone was lost while recording")
+    desk.settle()
+    app.on_retry_last_failed()
+    desk.settle()
+    same(desk.inserted_again(), [("pasted", "up to this word"), "Enter"],
+         "inserted after the retry of the lost recording")
+    app.on_start_recording()                    # the microphone is still gone
+    same(desk.inserted_again(), [], "inserted after a start without a microphone")
 
 
 def case_a_failed_dictation_can_be_retried():

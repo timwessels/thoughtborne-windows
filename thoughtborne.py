@@ -973,7 +973,7 @@ class ThoughtborneApp:
                 # failed one.
                 delete_retry_marker(archived_mp3)
                 self.audio_recorder.tag_archive_with_engine(timestamp, engine)
-                self.output_manager.update_last_transcript(transcript)
+                self.output_manager.update_last_transcript(transcript, sequence_number)
 
                 # Update task
                 task.transcript = transcript
@@ -1647,6 +1647,7 @@ class ThoughtborneApp:
                              extra=FILE_ONLY)
                 logger.error("Could not open audio stream. Check audio device connection.",
                              extra=FILE_ONLY)
+                self.output_manager.update_last_transcript("")  # this was the last recording (#353)
                 self._emit_block(
                     'mic-failed',
                     lambda ansi: console_ui.render_mic_failed(
@@ -1763,11 +1764,12 @@ class ThoughtborneApp:
 
     def _stop_action(self, action):
         """The one body behind the four stop hotkeys (#330): while recording,
-        stop and process; outside one, insert the last transcript again --
-        inserting actions only, and debounced per action (#152). The deliver
-        kwargs and the log notes come from _STOP_DELIVER[action]; the
-        on_stop_recording_* methods stay the named entry points that the
-        registration map, the mis-trigger net and the wiring driver bind."""
+        stop and process; outside one, insert the last transcript again or say
+        why there is none (#353) -- inserting actions only, and debounced per
+        action (#152). The deliver kwargs and the log notes come from
+        _STOP_DELIVER[action]; the on_stop_recording_* methods stay the named
+        entry points that the registration map, the mis-trigger net and the
+        wiring driver bind."""
         row = _STOP_DELIVER[action]
         hotkey_display = self._show(action)
 
@@ -1801,8 +1803,14 @@ class ThoughtborneApp:
         elif row['inserts_later'] and self._stop_debounce_elapsed(action):
             # Insert last text, the same way this action's stop would have
             logger.debug(f"{hotkey_display} pressed - inserting last text{row['insert_note']}")
-            self.output_manager.insert_last_transcript(
-                wait_for_keys=self._wait_keys(action), **row['kwargs'])
+            if not self.output_manager.insert_last_transcript(
+                    wait_for_keys=self._wait_keys(action), **row['kwargs']):
+                if any(t.is_alive() for t in self.active_threads):
+                    logger.info("Nothing inserted -- last recording is still being transcribed")
+                else:
+                    # Also what a press right after the start gets.
+                    logger.info(f"Nothing inserted -- no text from last recording "
+                                f"(history: {self._show('open_history')})")
 
     def on_stop_recording_keyboard(self):
         """Callback for stop recording / insert last text (keyboard mode)"""
@@ -1927,6 +1935,7 @@ class ThoughtborneApp:
         logger.info("Recording started (push-to-talk)")
         if not self.audio_recorder.start_recording():
             logger.error("Failed to start recording (push-to-talk) - audio stream could not be opened")
+            self.output_manager.update_last_transcript("")  # this was the last recording (#353)
             self._ptt.reset()
             return
         self._ptt_owns_recording = True
@@ -2150,7 +2159,7 @@ class ThoughtborneApp:
                 elif _RECOVERED_ARCHIVE_RE.match(archived_name):
                     self.audio_recorder.tag_recovered_archive_with_engine(rec.archived_mp3_path, engine)
                 # else: an unrecognized archive name -- skip tagging, as before.
-                self.output_manager.update_last_transcript(transcript)
+                self.output_manager.update_last_transcript(transcript, sequence_number)
                 task.transcript = transcript
                 task.is_complete = True
                 self._resolve_failed_slot(rec)
@@ -2569,6 +2578,7 @@ class ThoughtborneApp:
         new recording is already running.
         """
         logger.error("Microphone connection lost and could not be recovered -- recording ended.")
+        self.output_manager.update_last_transcript("")  # this was the last recording (#353)
 
         # Don't touch a NEW session's live state: if the user already started
         # the next recording, _active_live_transcriber belongs to it; the old

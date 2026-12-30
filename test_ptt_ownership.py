@@ -41,6 +41,9 @@ What it pins:
   - Pausing an owned recording (#350) changes none of that: a paused recording is
     still a recording, so ownership holds and the trigger release stops it. A pause
     rebuilt as `is_recording = False` would trip the #250 guard here.
+  - A start whose microphone does not open owns nothing, and it drops the last
+    transcript (#353): a stop key pressed next must not insert the text of the
+    dictation before it. The hotkey's start is test_dictation_path.py's.
   - Every key `hotkey_parse.VK_MAP` can bind is in the foreign set. That set
     membership is what makes the two start paths mutually exclusive once a start
     combo may be a bare key (#336) -- the argument the comment in the app makes,
@@ -349,6 +352,20 @@ def test_paused_recording_stays_owned_and_stops_on_release():
     assert len(app.starts) == 1, app.starts
 
 
+def test_failed_start_owns_nothing_and_drops_the_last_transcript():
+    app = _FakeApp()
+    app.audio_recorder.start_recording = lambda: False
+    app.output_manager = tb.OutputManager()
+    try:
+        app.output_manager.update_last_transcript("older words")
+        _FakeApp._ptt_start_recording(app)
+        left = app.output_manager.get_last_transcript()
+    finally:
+        app.output_manager.stop()
+    assert app._ptt_owns_recording is False, "push-to-talk owns a recording that never began"
+    assert left == "", f"a stop key would now insert the dictation before it: {left!r}"
+
+
 def test_every_bindable_key_is_foreign_to_the_gesture():
     # What the exclusivity of the two start paths rests on since #336: a start
     # combo being physically down vetoes the gesture because its KEY is foreign.
@@ -362,6 +379,7 @@ CASES = [
     test_immediate_regesture_after_a_foreign_stop_records_again,
     test_owned_roundtrip_still_stops_on_trigger_release,
     test_paused_recording_stays_owned_and_stops_on_release,
+    test_failed_start_owns_nothing_and_drops_the_last_transcript,
     test_every_bindable_key_is_foreign_to_the_gesture,
 ]
 

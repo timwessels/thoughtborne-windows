@@ -72,6 +72,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A stop key no longer inserts the text of an older recording.** Pressed while nothing
+  is being recorded, `Ctrl+Alt+A`, `D` and `H` insert the last transcript again. If the
+  last recording was still being transcribed or had failed, that was the text of the one
+  before it, and `Ctrl+Alt+D` sent it off with Enter. Now these keys insert the text of
+  the last recording or nothing, and when it is nothing, the console says why. A recording
+  without speech counts as the last one too, even one started by accident: the text before
+  it is then only in the history folder (`Ctrl+Alt+6`). A recording cancelled with
+  `Ctrl+Alt+X` still does not count (#353).
 - **English dictation works on every engine, with nothing to switch.** Until now every
   request told the service to expect German. ElevenLabs and Soniox returned English
   speech correctly all the same, but the two free Groq engines turned it into broken

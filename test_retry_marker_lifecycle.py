@@ -569,7 +569,7 @@ class _FakeOutput:
     def add_task(self, task):
         self.tasks.append(task)
 
-    def update_last_transcript(self, transcript):
+    def update_last_transcript(self, transcript, sequence_number=None):
         pass
 
 
