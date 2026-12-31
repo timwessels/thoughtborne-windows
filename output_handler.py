@@ -32,12 +32,10 @@ import keyboard
 import pyperclip
 from hotkey_manager import is_key_pressed
 from dataclasses import dataclass
-from typing import Optional, Dict, Deque, List
-from collections import deque
+from typing import Optional, Dict, List
 
 from config import (
-    TRANSCRIPT_HISTORY_SIZE, OUTPUT_QUEUE_TIMEOUT,
-    CLIPBOARD_RESTORE_DELAY, FILE_ONLY
+    OUTPUT_QUEUE_TIMEOUT, CLIPBOARD_RESTORE_DELAY, FILE_ONLY
 )
 from typed_cap import cap_typed_text, TYPED_INSERT_CAP
 
@@ -47,7 +45,7 @@ logger = logging.getLogger('Thoughtborne.OutputHandler')
 # ===== CLIPBOARD/FOCUS DIAGNOSTICS (#29) =====
 # Observation only, DEBUG/file-only. Private WinDLL instances so the
 # argtypes/restype below can't interfere with the cached ctypes.windll
-# function objects that pyperclip / keyboard configure.
+# function objects that pyperclip configures.
 _diag_user32 = ctypes.WinDLL("user32", use_last_error=True)
 _diag_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
@@ -262,14 +260,15 @@ def _window_class(hwnd) -> str:
 
 # ===== NOTEPAD++ STALE-PASTE-GATE WORKAROUND (#29) =====
 # Notepad++ caches its paste-enabled state (checkClipboard -> SCI_CANPASTE ->
-# enableCommand(IDM_EDIT_PASTE)) and registers no clipboard listener. With an
-# image or copied file on the clipboard the cached state is "paste disabled";
-# our pyperclip text copy goes unnoticed, and since Ctrl+V is an accelerator
-# on that menu command, Win32 swallows the keystroke entirely (disabled menu
-# item => no WM_COMMAND, no beep). Known upstream as notepad-plus-plus#16456
-# (internal copy/cut only, v8.8); the external-clipboard case is #18118, fixed
-# upstream by a clipboard listener in 331ace4f (not yet released) — this nudge
-# stays until that ships and propagates (removal tracked in thoughtborne #71).
+# enableCommand(IDM_EDIT_PASTE)) and has no clipboard listener before 8.9.7.
+# There, with an image or copied file on the clipboard, the cached state is
+# "paste disabled"; our pyperclip text copy goes unnoticed, and since Ctrl+V
+# is an accelerator on that menu command, Win32 swallows the keystroke
+# entirely (disabled menu item => no WM_COMMAND, no beep). Known upstream as
+# notepad-plus-plus#16456 (internal copy/cut only, v8.8); the
+# external-clipboard case is #18118, fixed upstream by a clipboard listener
+# (331ace4f), released in 8.9.7 (2026-07-14). This nudge stays for older
+# versions (thoughtborne #71).
 # The full analysis is maintainer-local; the CHANGELOG entry for #29 carries
 # the summary and the upstream reference.
 #
@@ -329,7 +328,6 @@ class TranscriptionTask:
     transcript: Optional[str] = None
     is_complete: bool = False
     is_error: bool = False
-    is_immediate: bool = False  # For "insert last text" functionality
     use_clipboard: bool = False  # Whether to use clipboard for insertion
     wait_for_key_release: bool = False  # Whether to wait for key release before inserting
     trigger_keys: Optional[List[str]] = None  # Which keys to wait for
@@ -405,9 +403,6 @@ class OutputManager:
         self.last_transcript = ""       # guarded by sequence_lock
         self.last_transcript_seq = None     # its number, for the log (none for a self-test)
 
-        self.transcript_history: Deque[str] = deque(maxlen=TRANSCRIPT_HISTORY_SIZE)
-        self.history_lock = threading.Lock()
-
         self.keyboard_lock = threading.Lock()
         self.running = True
 
@@ -463,9 +458,6 @@ class OutputManager:
                 self.last_transcript = text
                 self.last_transcript_seq = sequence_number
 
-        with self.history_lock:
-            self.transcript_history.append(text)
-
     def insert_last_transcript(self, use_clipboard: bool = False, wait_for_keys: List[str] = None, send_after_insert: bool = False) -> bool:
         """Insert the last transcript via the queue. Returns False when there is none."""
         with self.sequence_lock:
@@ -483,7 +475,6 @@ class OutputManager:
                 timestamp=time.strftime('%Y%m%d_%H%M%S'),
                 transcript=transcript,
                 is_complete=True,
-                is_immediate=True,
                 use_clipboard=use_clipboard,
                 wait_for_key_release=(wait_for_keys is not None),
                 trigger_keys=wait_for_keys,

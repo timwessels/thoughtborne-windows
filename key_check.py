@@ -14,8 +14,9 @@ nor 401 is its own verdict (INCONCLUSIVE), never UNREACHABLE -- a server that
 answers has not failed to answer, whatever it says.
 
 `classify_http` and `classify_elevenlabs` are pure functions (unit-tested); the
-live round-trip is a hands-on test. Run the checks off the UI thread -- the timeout
-bounds them.
+live round-trip is a hands-on test. Run the checks off the UI thread: a check can
+take longer than its timeout, which applies to each connection attempt and each read,
+and not at all to the name lookup.
 """
 
 import http.client

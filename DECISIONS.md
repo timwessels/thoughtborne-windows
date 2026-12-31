@@ -49,7 +49,7 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-030 | Rejected hotkey combos: what the tool's own paste and AltGr typing send | Active |
 | D-031 | Hotkey suspend: the armed state ends only through visible user actions; crash recovery is the tool restart | Active |
 | D-032 | The built-in default may be a provider that trains by default; the opt-out is the user's own, documented step | Active |
-| D-033 | The settings app opens in German on a German Windows display language, English otherwise; a stored choice wins | Active; supersedes D-015, amends D-020 |
+| D-033 | The settings app opens in German on a German Windows display language, English otherwise; a stored choice wins | Active; supersedes D-015, amends D-020; 2026-12-30 addendum (#184) — the console stays English |
 | D-034 | Pause: a sub-state of the running recording on `Ctrl+Alt+P`; the start key resumes | Active; 2026-12-30 addendum (#251) — ending the live session no longer makes a resume wait; 2026-12-31 addendum (#119) — the silence diagnostic gave way to the microphone alarm (D-035) |
 | D-035 | The tool's one sound: three short tones when the microphone delivers nothing | Active |
 | D-036 | The log records events, not content: no dictated text, no window titles, no switch | Active |
@@ -2344,6 +2344,10 @@ above, not only the seam.
 Supersedes D-015. Amends D-020 (the reset's language). Respects D-002 (no new
 writer), D-014 (toggle and self-persist untouched, opening writes nothing) and
 D-026 (an invalid entry still normalizes to the shown default).
+
+**2026-12-30 addendum (#184).** The console stays English (maintainer decision), so
+its localization, called parked above, is no longer planned. The decision of this
+entry stands unchanged.
 
 ## D-034 — Pause: a sub-state of the running recording on `Ctrl+Alt+P`; the start key resumes
 

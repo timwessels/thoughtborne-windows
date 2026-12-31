@@ -481,10 +481,8 @@ def migrate_legacy_archives(base_dir=None) -> list:
 
 # ===== AUDIO SETTINGS =====
 CHUNK = 1024
-FORMAT = 16  # pyaudio.paInt16
 CHANNELS = 1
 RATE = 16000
-WAV_OUTPUT_FILENAME = "output.wav"
 
 # ===== AUDIO PREPROCESSING =====
 # Removes keyboard click sounds at end of recording and adds silence for better transcription
@@ -735,11 +733,12 @@ SONIOX_LIVE_CLOSE_TIMEOUT = 0.2
 # (never sent) so an invalid value can never reach -- and be rejected by --
 # Soniox mid-session. enable_endpoint_detection stays True unconditionally
 # (already sent, transcriber.py); these only tune the detector it turns on.
-# Ranges/defaults per the Soniox docs, re-checked for v6 2026-11 (dictation tuning: #122):
+# Ranges/defaults per the Soniox docs, re-checked for v6 2026-11:
 #   endpoint_sensitivity              number  -1.0..1.0  default 0.0  (v5+;   lower waits longer -> dictation-friendly)
 #   endpoint_latency_adjustment_level integer 0..3       default 0    (v5+;   higher ends sentences sooner)
 #   max_endpoint_delay_ms             number  500..3000  default 2000 (v4+;   hard cap on wait after speech ends)
-# Concrete dictation tuning is deferred to a follow-up issue; this is only the hook.
+# Left unset: nobody has measured better values for dictation, so Soniox's own
+# defaults stay (#122).
 SONIOX_ENDPOINT_SENSITIVITY = None
 SONIOX_ENDPOINT_LATENCY_ADJUSTMENT_LEVEL = None
 SONIOX_MAX_ENDPOINT_DELAY_MS = None
@@ -1393,7 +1392,6 @@ FILE_ONLY = {'file_only': True}
 # ===== UI SETTINGS =====
 STATUS_UPDATE_INTERVAL = 5  # seconds
 CLIPBOARD_RESTORE_DELAY = 0.1  # seconds
-KEY_RELEASE_DELAY = 0.05  # seconds
 
 # ===== HOTKEYS =====
 # German QWERTZ keyboard layout consideration:
@@ -1415,7 +1413,7 @@ DEFAULT_HOTKEYS = {
     'start_recording': 'ctrl+alt+w',           # W = Start recording
     'stop_recording_clipboard': 'ctrl+alt+a',  # A = Stop & insert (clipboard paste)
     'stop_recording_send': 'ctrl+alt+d',       # D = Stop & insert & SEND (press Enter)
-    'stop_recording_no_insert': 'ctrl+alt+y',  # Y = Stop & process only (insert later) - NEW!
+    'stop_recording_no_insert': 'ctrl+alt+y',  # Y = Stop & process only (insert later)
     'stop_recording_keyboard': 'ctrl+alt+h',   # H = Stop & insert (keyboard typing)
     'cancel_recording': 'ctrl+alt+x',          # X = Cancel recording
     'pause_recording': 'ctrl+alt+p',           # P = Pause / resume the running recording (#350, D-034)
@@ -1445,5 +1443,4 @@ if _hotkeys_override:
     IMPORT_WARNINGS.extend(_hk_warnings)
 
 # ===== QUEUE SETTINGS =====
-TRANSCRIPT_HISTORY_SIZE = 10
 OUTPUT_QUEUE_TIMEOUT = 0.5  # seconds

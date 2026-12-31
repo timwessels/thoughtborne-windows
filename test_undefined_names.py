@@ -58,7 +58,7 @@ deliberate side-effect imports in `test_audio_stall.py` and
 `test_retry_marker_lifecycle.py` still show up in the counted-but-not-gated tally. If
 the gate is ever widened to every message, three things become necessary at once: a
 way to mark deliberate cases at the site (a small noqa filter here, or a switch to
-`ruff check --select F`), a pinned pyflakes version, and a cleanup pass -- see #261.
+`ruff check --select F`), a pinned pyflakes version, and a cleanup pass.
 
     python3 test_undefined_names.py           # verify, exit non-zero on any violation
     python3 test_undefined_names.py --show    # also list the counted, non-gating notes

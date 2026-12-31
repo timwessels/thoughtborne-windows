@@ -955,8 +955,7 @@ def render_already_running(*, ansi):
     """A second start found an instance already holding the hotkeys (#166). Calm,
     never red -- nothing is broken; the tool already runs elsewhere and this start
     closes itself. The wedged-instance hint (a first instance not answering the
-    exit hotkey, #128) is a required DIM line so the user knows the escape hatch.
-    Final wording is a later #160 voice concern; structure + non-red is the point."""
+    exit hotkey, #128) is a required DIM line so the user knows the escape hatch."""
     return [
         dtop(ansi),
         dline([("  ", ()), ("ALREADY RUNNING", (BOLD, CYAN))], ansi),

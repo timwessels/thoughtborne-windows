@@ -306,7 +306,6 @@ class StreamToLogger:
                  prefix=''):
         self.logger = logger
         self.log_level = log_level
-        self.linebuf = ''
         self.original_stream = original_stream
         self.prefix = prefix  # greppable marker per logged line (e.g. "[stderr] ", #39)
 
@@ -392,7 +391,7 @@ def _enable_vt_mode() -> bool:
         import ctypes
         # Private WinDLL instance on purpose (same pattern as the #29
         # diagnostics): never touch the shared ctypes.windll function objects
-        # that pyperclip/keyboard configure.
+        # that pyperclip configures.
         kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
         # Full signatures: without restype ctypes assumes c_int and would
         # truncate a 64-bit HANDLE.
@@ -1302,8 +1301,7 @@ class ThoughtborneApp:
                     sequence_number=self.output_manager.get_next_immediate_sequence_number(),
                     timestamp=self.get_unique_timestamp() + "_TEST",
                     transcript=result,
-                    is_complete=True,
-                    is_immediate=True
+                    is_complete=True
                 )
                 self.output_manager.add_task(test_task)
 

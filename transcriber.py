@@ -219,13 +219,16 @@ class AbstractTranscriber(ABC):
         return False
 
     @abstractmethod
-    def transcribe(self, audio_file_path: str, duration_seconds: float) -> str:
+    def transcribe(self, audio_file_path: str, duration_seconds: float, *,
+                   error_sink: Optional['_ErrorTag'] = None) -> str:
         """
         Transcribe an audio file
         
         Args:
             audio_file_path: Path to the audio file
             duration_seconds: Duration of the audio in seconds
+            error_sink: Optional _ErrorTag to set when the call fails, so the
+                caller can tell a failure from an empty transcript (#138)
             
         Returns:
             Transcribed text

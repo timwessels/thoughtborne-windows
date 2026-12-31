@@ -540,7 +540,7 @@ class AudioRecorder:
         self._heard_sound = False
         self._alarm_played = False
 
-        # Drop diagnostic (Block 1.5): PyAudio read latency tracking.
+        # Drop diagnostic: PyAudio read latency tracking.
         # A slow stream.read() (>100 ms; nominal ~64 ms at CHUNK=1024 / RATE=16000)
         # means the audio source did not deliver fresh samples in time — typically
         # a BT profile switch, driver hiccup, or PyAudio internal stall.
@@ -548,7 +548,7 @@ class AudioRecorder:
         self._read_latency_slow_count = 0
         self._read_latency_slow_total = 0.0
 
-        # Drop diagnostic (Block 1.5): recording-loop iteration gap.
+        # Drop diagnostic: recording-loop iteration gap.
         # Measures wallclock time BETWEEN consecutive record_chunk() returns,
         # i.e. the caller-side time (sleep + any other work in
         # recording_loop_thread). Nominal ~33 ms (sleep 10 + tiny overhead).
@@ -924,7 +924,7 @@ class AudioRecorder:
         # means audio was lost during recording, not just setup overhead.
         self._recording_start_time = None
 
-        # Reset Block-1.5 latency diagnostics for the new recording.
+        # Reset the read-latency and loop-gap diagnostics for the new recording.
         self._read_latency_max = 0.0
         self._read_latency_slow_count = 0
         self._read_latency_slow_total = 0.0
@@ -978,7 +978,7 @@ class AudioRecorder:
             else:
                 logger.debug(f"Audio/wallclock gap normal: {gap:.3f}s")
 
-        # Block 1.5: log per-session read-latency and loop-iteration stats.
+        # Log per-session read-latency and loop-iteration stats.
         # - Read-latency points at the audio source (PyAudio/BT/driver).
         # - Loop-iteration-gap points at the caller side (GIL, scheduling).
         if self._read_latency_max > 0:
@@ -1121,7 +1121,7 @@ class AudioRecorder:
             logger.debug(f"record_chunk() called but self.recording is FALSE (stream_is_open: {self.stream_is_open})")
             return False
 
-        # Drop diagnostic (Block 1.5): measure the loop-iteration gap — the
+        # Drop diagnostic: measure the loop-iteration gap — the
         # wallclock time since the previous record_chunk() return. This catches
         # blocks OUTSIDE the read (GIL contention, scheduling).
         iteration_start = time.perf_counter()
@@ -1297,7 +1297,7 @@ class AudioRecorder:
         if not self._heard_sound:
             self._check_for_sound(data)
 
-        # Block 1.5: mark iteration end-time for the next iteration's
+        # Mark the iteration end-time for the next iteration's
         # gap measurement (set only on success — on failure paths we
         # want the next successful read to see the full elapsed time).
         self._last_iteration_end_time = time.perf_counter()
