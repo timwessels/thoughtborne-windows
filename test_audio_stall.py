@@ -31,9 +31,14 @@ The pause (#350, D-034) sits right behind those guards in record_chunk(), so it
 is checked against the same fake stream: a paused chunk is read and dropped
 while the guards, the read-error counter and the loop timing run on; resuming
 keeps chunks again; a recording that ended while paused hands no pause to the
-next one; and the two diagnostics that would report a pause as lost audio (the
-gap check at stop, the exact-silence run) stay quiet, each with the same
-situation without a pause as its control.
+next one; and the gap check at stop, which would report a pause as lost audio,
+stays quiet, with the same situation without a pause as its control.
+
+The microphone alarm (#119, D-035) runs with its real thread against a fake
+`winsound`, so no test plays a sound, on Windows either. Checked: what counts as
+sound and what does not, the console line with the tones switched off, a stop key
+during the last silent chunk, a failing or hanging tone, a fresh start for every
+recording, and that the check leaves the recorded chunks exactly as delivered.
 
 One more case beside the guards, because this driver already builds a real
 AudioRecorder off-Windows: save_recording encodes the MP3 once, into the temp
@@ -45,6 +50,7 @@ blocker thread is a daemon gated on an Event that the teardown releases, so no
 orphaned thread outlives the run.
 """
 import contextlib
+import io
 import os
 import sys
 import time
@@ -88,7 +94,15 @@ _fake_pyaudio.get_sample_size = lambda fmt: 2
 _fake_pyaudio.PyAudio = _FakePyAudio
 sys.modules.setdefault("pyaudio", _fake_pyaudio)
 
+# No test may play a sound, on Windows either: this stands in for the real module.
+_fake_winsound = types.ModuleType("winsound")
+_fake_winsound.SND_NODEFAULT, _fake_winsound.SND_MEMORY = 2, 4
+sys.modules["winsound"] = _fake_winsound
+
+import numpy as np  # noqa: E402
 import audio_handler  # noqa: E402
+
+audio_handler.MIC_ALARM_ENABLED = True      # whatever this checkout's settings file says
 
 CHUNK = audio_handler.CHUNK
 
@@ -501,17 +515,124 @@ def test_pause_is_not_reported_as_an_audio_gap():
         assert bool(gaps) is warns, (pauses, messages)
 
 
-def test_silence_during_a_pause_is_not_a_drop():
-    """The exact-silence diagnostic rests while paused (a headset with a mute
-    button delivers zeros); the same zeros in a running recording still warn."""
-    for paused in (False, True):
-        r = make_recorder(FakeStream(avail_seq=[CHUNK] * 8))  # ~0.5 s of zeros
-        r.set_paused(paused)
-        with captured_warnings() as messages:
-            for _ in range(8):
-                r.record_chunk()
-        drops = [m for m in messages if "Audio drop detected" in m]
-        assert bool(drops) is not paused, (paused, messages)
+# ---- the microphone alarm (#119, D-035) --------------------------------------
+
+LEAD, LIMIT = audio_handler.SILENT_MIC_LEAD_IN_CHUNKS, audio_handler.SILENT_MIC_CHUNKS
+FILLER = [2, -2, 1, 0] * LIMIT      # what a dead microphone delivers, by peak
+
+
+def alarms(peaks, pause=(), stop_at=None, play=lambda sound, flags: None):
+    """Record one chunk per peak through the real alarm and its thread. Returns the
+    numbers of the chunks that brought the console line, and the sounds played."""
+    chunks = [np.array([0] * (CHUNK - 1) + [p], dtype=np.int16).tobytes() for p in peaks]
+    stream, lines, sounds = FakeStream(avail_seq=[CHUNK] * len(peaks)), [], []
+    r = make_recorder(stream)
+
+    def read(n, exception_on_overflow=False):
+        r.recording = i != stop_at          # a stop key while this chunk is being read
+        return chunks[i]
+
+    def play_sound(sound, flags):
+        sounds.append((sound, flags))
+        play(sound, flags)
+
+    stream.read, _fake_winsound.PlaySound = read, play_sound
+    with captured_warnings() as messages:
+        for i in range(len(peaks)):
+            r.set_paused(i in pause)
+            assert r.record_chunk() is True, f"chunk {i} ended the recording"
+            if len(messages) > len(lines):
+                lines.append(i)
+    for t in threading.enumerate():
+        if t.name == "MicAlarm":
+            assert t.daemon, "a hanging tone would hold up the exit"
+            t.join(0.2)                     # a hanging one stays behind
+    kept = [c for i, c in enumerate(chunks) if i not in pause]
+    assert r.frames == kept, "the alarm changed what is recorded"
+    return lines, sounds
+
+
+def test_silent_microphone_alarms_once():
+    """Filler alone alarms once, at the limit. A click in the lead-in is no sound, any
+    sound after it ends the check for good, and paused chunks do not count."""
+    assert abs(LIMIT * CHUNK / audio_handler.RATE - 10) < 0.5, "measured: ten seconds (D-035)"
+    click = [900] * LEAD
+    for what, peaks, pause, want in (
+            ("filler", FILLER, (), [LIMIT - 1]),
+            ("click, then filler", click + FILLER, (), [LIMIT - 1]),
+            ("a sound, then muted", click + [3] + FILLER, (), []),
+            ("a negative peak", click + [-32768] + FILLER, (), []),
+            ("a sound in the last chunk", FILLER[:LIMIT - 1] + [3] + FILLER, (), []),
+            ("a pause in between", FILLER, range(20, 30), [LIMIT + 9]),
+            ("a pause right after the alarm", FILLER, range(LIMIT, LIMIT + 9), [LIMIT - 1])):
+        lines, sounds = alarms(peaks, pause)
+        assert lines == want and len(sounds) == len(want), (what, lines, len(sounds))
+
+
+def test_the_alarm_is_three_soft_tones_and_no_windows_sound():
+    _, [(sound, flags)] = alarms(FILLER)
+    assert flags == _fake_winsound.SND_MEMORY | _fake_winsound.SND_NODEFAULT, flags
+    samples, rate = soundfile.read(io.BytesIO(sound))
+    level = np.abs(samples).reshape(-1, rate // 100).max(axis=1)        # per 10 ms
+    assert abs(level.max() - audio_handler.MIC_ALARM_VOLUME) < 0.01, level.max()
+    loud = level > 0.1 * level.max()
+    assert loud[0] + (loud[1:] & ~loud[:-1]).sum() == 3, "not three separate tones"
+    assert len(samples) / rate < 1.0, "the tones must stay short"
+
+
+def test_a_stop_key_during_the_last_chunk_wins():
+    assert alarms(FILLER[:LIMIT], stop_at=LIMIT - 1) == ([], [])
+
+
+def test_switched_off_there_is_no_tone_but_the_line():
+    audio_handler.MIC_ALARM_ENABLED = False
+    try:
+        assert alarms(FILLER) == ([LIMIT - 1], [])
+    finally:
+        audio_handler.MIC_ALARM_ENABLED = True
+
+
+def test_a_failing_or_hanging_tone_does_not_touch_the_recording():
+    """alarms() itself checks that every chunk after the alarm is still recorded."""
+    gate, waited = threading.Event(), []
+    _GATES.append(gate)
+
+    def fails(sound, flags):
+        raise RuntimeError("Failed to play sound")
+
+    def hangs(sound, flags):
+        gate.wait(5)                        # not for good: a failure must not hang the run
+        waited.append(True)
+
+    for play in (fails, hangs):
+        lines, sounds = alarms(FILLER, play=play)
+        assert lines == [LIMIT - 1] and len(sounds) == 1
+    assert not waited, "the recording waited for the tone"
+
+    real = threading.Thread
+    audio_handler.threading.Thread = lambda *a, **k: fails(None, None)
+    try:
+        make_recorder(None).play_alarm()    # the abort handler calls it before it saves
+    finally:
+        audio_handler.threading.Thread = real
+
+
+def test_every_recording_starts_the_alarm_afresh():
+    """Before the recording flag turns on, for the same reason as the pause above."""
+    class Probe(audio_handler.AudioRecorder):
+        def __setattr__(self, name, value):
+            if name == "recording" and value:
+                self.at_start = (self._heard_sound, self._alarm_played)
+            super().__setattr__(name, value)
+
+    r = Probe()
+    r._open_audio_pipeline_bounded = lambda: True
+    r._heard_sound = r._alarm_played = True
+    try:
+        assert r.start_recording() is True
+        assert r.at_start == (False, False)
+    finally:
+        r.cancel_recording()
 
 
 def test_save_encodes_once_and_archives_a_copy():
@@ -564,7 +685,12 @@ CASES = [
     test_read_errors_count_through_a_pause,
     test_pause_does_not_outlive_its_recording,
     test_pause_is_not_reported_as_an_audio_gap,
-    test_silence_during_a_pause_is_not_a_drop,
+    test_silent_microphone_alarms_once,
+    test_the_alarm_is_three_soft_tones_and_no_windows_sound,
+    test_a_stop_key_during_the_last_chunk_wins,
+    test_switched_off_there_is_no_tone_but_the_line,
+    test_a_failing_or_hanging_tone_does_not_touch_the_recording,
+    test_every_recording_starts_the_alarm_afresh,
     test_save_encodes_once_and_archives_a_copy,
 ]
 

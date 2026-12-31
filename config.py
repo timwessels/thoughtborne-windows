@@ -519,6 +519,17 @@ AUDIO_STALL_TIMEOUT_SECONDS = 5.0     # no full chunk this long => device loss; 
 AUDIO_CLOSE_LOCK_TIMEOUT    = 2.0     # cap for BOTH the close lock acquire and the close-worker join (worst case ~2+2 s, rare)
 AUDIO_OPEN_TIMEOUT_SECONDS  = 8.0     # PyAudio init + stream open on a worker; generous for BT warm-up
 
+# ===== MICROPHONE ALARM (#119, D-035) =====
+# A dead microphone delivers a filler of one or two 16-bit steps, not exact zeros; at
+# three the noise of a quiet room begins, so do not raise the peak without measuring.
+# The lead-in is skipped because a headset may start with a click.
+MIC_ALARM_ENABLED         = True                # personal_settings: sounds.microphone_alarm
+MIC_ALARM_VOLUME          = 0.2                 # 0..1
+MIC_ALARM_PITCH_HZ        = 660
+SILENT_MIC_PEAK           = 2
+SILENT_MIC_LEAD_IN_CHUNKS = 8                   # ~0.5 s
+SILENT_MIC_CHUNKS         = 10 * RATE // CHUNK  # ~10 s
+
 # Recording-loop liveness guard (#128): if get_read_available() itself wedges at
 # driver level, the recording-loop thread stays is_alive() but pins _stream_lock
 # forever inside record_chunk() and never captures another chunk. The recording
@@ -1011,7 +1022,7 @@ _hotkeys_override = None
 _personal_settings_path = SCRIPT_DIR / "personal_settings.json"
 
 # Every top-level block of personal_settings.json that either program reads:
-# config reads five of them below, and `ui` is read by the settings app alone
+# config reads six of them below, and `ui` is read by the settings app alone
 # (ui.language). `ui` belongs here anyway -- the two programs read one file
 # surface, documented once in personal_settings.example.json, so the gate below
 # has to speak for the whole of it or the tool would warn about the block the
@@ -1019,7 +1030,7 @@ _personal_settings_path = SCRIPT_DIR / "personal_settings.json"
 # programs). The ladder holds this tuple against the example file and against
 # the `_settings.get(...)` reads below, so it cannot become a second truth (#327).
 KNOWN_SETTINGS_BLOCKS = ("defaults", "hotkeys", "push_to_talk",
-                         "soniox_endpointing", "ui", "vocabulary")
+                         "soniox_endpointing", "sounds", "ui", "vocabulary")
 
 
 def _load_personal_settings(path):
@@ -1284,6 +1295,17 @@ if isinstance(_ptt_cfg, dict):
             IMPORT_WARNINGS.append(
                 f"push_to_talk.{_key} '{_v}' invalid (need a positive number); "
                 f"using {globals()[_name]}")
+
+# Microphone alarm (#119): on by default, off only with a real JSON false.
+_sounds_cfg = _settings.get("sounds", {})
+if isinstance(_sounds_cfg, dict):
+    _alarm = _sounds_cfg.get("microphone_alarm", MIC_ALARM_ENABLED)
+    if isinstance(_alarm, bool):
+        MIC_ALARM_ENABLED = _alarm
+    else:
+        IMPORT_WARNINGS.append(
+            f"sounds.microphone_alarm '{_alarm}' invalid (need a JSON boolean true/false); "
+            f"using {MIC_ALARM_ENABLED}")
 
 # Soniox endpointing override (#121): optional fine-tuning of the
 # Live-path endpoint detector, read from the same _settings dict. An

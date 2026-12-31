@@ -2582,8 +2582,10 @@ class ThoughtborneApp:
 
         # Don't touch a NEW session's live state: if the user already started
         # the next recording, _active_live_transcriber belongs to it; the old
-        # session dies via Soniox's idle timeout.
+        # session dies via Soniox's idle timeout. The alarm (#119) stays quiet then,
+        # too: whoever records again has noticed.
         if not self.audio_recorder.is_recording:
+            self.audio_recorder.play_alarm()
             live = self._active_live_transcriber
             self._active_live_transcriber = None
             if live is not None:
@@ -2596,7 +2598,8 @@ class ThoughtborneApp:
         if not frames:
             if sidecar is not None:
                 sidecar.discard()
-            logger.error("No audio had been captured yet.")
+            logger.error("Nothing was recorded. Start again in a few seconds; if that does not "
+                         "help, reconnect the microphone.")
             return
 
         thread = threading.Thread(

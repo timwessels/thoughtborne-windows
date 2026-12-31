@@ -27,8 +27,9 @@ What the cases pin: each stop key delivers its own dictation in its own way, als
 a slow, failed, silent or cancelled one, and while a lost microphone reconnects; pressed
 outside a recording it inserts the text of the last one or nothing, never an older text
 (#353); Soniox Live receives exactly what is recorded and its text is whole, or the text
-comes from the saved file, while no hotkey waits for the network (#251); and the audio
-survives an exit, a kill, a failed save or recovery and a lost microphone. The rescue
+comes from the saved file, while no hotkey waits for the network (#251); the audio
+survives an exit, a kill, a failed save or recovery and a lost microphone; and a silent
+or lost microphone sets off the alarm, once per recording (#119). The rescue
 cases carry the most weight, because a broken rescue shows in daily use only once a
 dictation is gone. The live cases come next: hardly anyone here dictates that way, so
 daily use would not show a mistake there.
@@ -95,6 +96,9 @@ for _name in ("keyboard", "pyperclip", "pyaudio", "msvcrt"):
 keyboard, pyperclip, pyaudio, msvcrt = (
     sys.modules[n] for n in ("keyboard", "pyperclip", "pyaudio", "msvcrt"))
 pyaudio.paInt16, pyaudio.get_sample_size = 16, lambda fmt: 2
+TONES = []                      # alarms played; the fake keeps a real Windows quiet as well
+sys.modules["winsound"] = types.SimpleNamespace(
+    SND_MEMORY=4, SND_NODEFAULT=2, PlaySound=lambda sound, flags: TONES.append(sound))
 msvcrt.LK_NBLCK, msvcrt.LK_UNLCK, msvcrt.locking = 0, 0, lambda *a: None
 
 # The directory this process may write to. A case's own lies inside the driver's, which
@@ -110,7 +114,7 @@ import config  # noqa: E402
 with mock.patch.multiple(
         config, LOG_FILE=LOG, SCRIPT_DIR=DISK,
         ARCHIVE_FOLDER=DISK / "audio", TEXT_ARCHIVE_FOLDER=DISK / "transcripts",
-        SONIOX_API_KEY="test-key",
+        SONIOX_API_KEY="test-key", MIC_ALARM_ENABLED=True,
         SIDECAR_FLUSH_SECONDS=0.05,
         # a busy test machine is neither a lost microphone nor a dead line
         AUDIO_STALL_TIMEOUT_SECONDS=60, SONIOX_LIVE_FINALIZE_TIMEOUT=60):
@@ -1017,6 +1021,7 @@ def check_recording_so_far(desk, text):
     desk.until(lambda: desk.files("*.needsretry"),
                "the microphone is lost, and what was dictated so far is not saved")
     desk.settle()
+    desk.until(lambda: TONES, "the recording ended, and no tone says so")
     same(desk.window.got, [], "a lost microphone inserts nothing")
     same([p.name for p in desk.files("*.partial")], [],
          "crash files left behind: the next start would recover the same audio again")
@@ -1039,6 +1044,37 @@ def case_a_stalled_microphone_keeps_the_dictation():
     desk.mic.say("up to this word", click=False)    # before the start: no pause to stall in
     desk.app.on_start_recording()
     check_recording_so_far(desk, "up to this word")
+
+
+def case_a_start_without_any_data_alarms_and_says_what_to_do():
+    desk = Desk()
+    ah.AUDIO_STALL_TIMEOUT_SECONDS = 0.5
+    desk.app.on_start_recording()
+    desk.until(lambda: TONES, "the recording ended, and no tone says so")
+    desk.until(lambda: "Start again in a few seconds" in LOG.read_text(encoding="utf-8"),
+               "nothing says what to do")
+    same([p.name for p in desk.files("*.partial")], [], "crash files left behind")
+
+
+def case_a_silent_microphone_alarms_once_and_goes_on_recording():
+    desk = Desk()
+    ah.SILENT_MIC_CHUNKS = 20
+    desk.mic.said.extend(speech("") * 2)
+    desk.app.on_start_recording()
+    desk.until(lambda: TONES, "ten silent seconds, and no tone says so")
+    desk.say("and yet it works")
+    desk.app.on_stop_recording_clipboard()
+    desk.settle()
+    same(desk.window.got, [("pasted", "and yet it works")], "what arrived in the window")
+
+    TONES.clear()
+    desk.mic.said.extend(speech("") * 2)
+    desk.app.on_start_recording()
+    desk.until(lambda: TONES, "the next recording is silent too, and no tone says so")
+    desk.mic.unplug(comes_back=False)
+    desk.until(lambda: desk.files("*.needsretry"), "the lost recording is never saved")
+    desk.settle()
+    same(len(TONES), 1, "alarms in a silent recording that then lost its microphone")
 
 
 def case_a_lost_microphone_and_a_failed_save_keep_the_audio():

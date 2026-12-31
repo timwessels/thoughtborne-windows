@@ -13,6 +13,7 @@ Classes:
     AudioRecorder: Main class for audio recording and processing
 """
 
+import io
 import os
 import re
 import time
@@ -34,10 +35,27 @@ from config import (
     AUDIO_TRIM_END_MS, AUDIO_SILENCE_PADDING_MS,
     SIDECAR_FLUSH_SECONDS, FILE_ONLY,
     AUDIO_READ_POLL_SECONDS, AUDIO_STALL_TIMEOUT_SECONDS,
-    AUDIO_CLOSE_LOCK_TIMEOUT, AUDIO_OPEN_TIMEOUT_SECONDS
+    AUDIO_CLOSE_LOCK_TIMEOUT, AUDIO_OPEN_TIMEOUT_SECONDS,
+    MIC_ALARM_ENABLED, MIC_ALARM_VOLUME, MIC_ALARM_PITCH_HZ,
+    SILENT_MIC_PEAK, SILENT_MIC_LEAD_IN_CHUNKS, SILENT_MIC_CHUNKS
 )
 
 logger = logging.getLogger('Thoughtborne.AudioHandler')
+
+
+def _play_mic_alarm():
+    """Three short, soft tones (#119, D-035). PlaySound blocks until they end, so
+    play_alarm() runs this on a thread of its own."""
+    try:
+        import winsound     # Windows only
+        t = np.arange(int(0.12 * RATE)) / RATE
+        tone = (MIC_ALARM_VOLUME * np.sin(2 * np.pi * MIC_ALARM_PITCH_HZ * t)
+                * np.sin(np.pi * t / 0.12))         # soft edges
+        wav = io.BytesIO()
+        sf.write(wav, np.tile(np.append(tone, 0 * tone), 3), RATE, format='WAV')
+        winsound.PlaySound(wav.getvalue(), winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+    except Exception as e:
+        logger.debug(f"Microphone alarm not played: {e}")
 
 
 # ===== Crash-safety sidecar (#49) =====
@@ -517,11 +535,10 @@ class AudioRecorder:
         # Drop diagnostic: wallclock start time of current recording (set in start_recording)
         self._recording_start_time = None
 
-        # Drop diagnostic: track consecutive exact-silence chunks to detect mic drops
-        # (PyAudio returns all-zero samples when the audio device stalls, e.g. BT
-        # profile switch or recording-loop stall on blocking _ws.send)
-        self._silence_chunks_in_row = 0
-        self._silence_logged_flag = False
+        # Microphone alarm (#119): whether this recording has brought any sound yet,
+        # and whether it has already played its tones.
+        self._heard_sound = False
+        self._alarm_played = False
 
         # Drop diagnostic (Block 1.5): PyAudio read latency tracking.
         # A slow stream.read() (>100 ms; nominal ~64 ms at CHUNK=1024 / RATE=16000)
@@ -873,6 +890,9 @@ class AudioRecorder:
         # true -- a stale pause must never drop the first chunks of this one.
         self.paused = False
         self.had_pause = False
+        # The microphone alarm's state for the same reason (#119).
+        self._heard_sound = False
+        self._alarm_played = False
 
         logger.debug("About to set self.recording = True")
         self.recording = True
@@ -903,8 +923,6 @@ class AudioRecorder:
         # warm-up latency from the gap measurement, so a non-zero gap really
         # means audio was lost during recording, not just setup overhead.
         self._recording_start_time = None
-        self._silence_chunks_in_row = 0
-        self._silence_logged_flag = False
 
         # Reset Block-1.5 latency diagnostics for the new recording.
         self._read_latency_max = 0.0
@@ -959,13 +977,6 @@ class AudioRecorder:
                 )
             else:
                 logger.debug(f"Audio/wallclock gap normal: {gap:.3f}s")
-
-        # If a silence run was still ongoing at stop, emit a closing entry
-        if self._silence_logged_flag:
-            silence_duration_ms = self._silence_chunks_in_row * (CHUNK / RATE) * 1000
-            logger.warning(
-                f"Audio drop ongoing at recording stop: ~{silence_duration_ms:.0f}ms exact silence"
-            )
 
         # Block 1.5: log per-session read-latency and loop-iteration stats.
         # - Read-latency points at the audio source (PyAudio/BT/driver).
@@ -1112,10 +1123,11 @@ class AudioRecorder:
 
         # Drop diagnostic (Block 1.5): measure the loop-iteration gap — the
         # wallclock time since the previous record_chunk() return. This catches
-        # blocks OUTSIDE the read (slow sends, GIL contention, scheduling).
+        # blocks OUTSIDE the read (GIL contention, scheduling).
         iteration_start = time.perf_counter()
-        if self._last_iteration_end_time is not None:
-            iteration_gap = iteration_start - self._last_iteration_end_time
+        last_end = self._last_iteration_end_time    # read once: a start resets it meanwhile
+        if last_end is not None:
+            iteration_gap = iteration_start - last_end
             if iteration_gap > self._loop_iteration_max:
                 self._loop_iteration_max = iteration_gap
             if iteration_gap > 0.05:  # > 50 ms (nominal ~33 ms)
@@ -1123,7 +1135,7 @@ class AudioRecorder:
                 self._loop_iteration_slow_total += iteration_gap
                 logger.debug(
                     f"Recording-loop iteration gap: {iteration_gap*1000:.0f}ms "
-                    f"(time outside stream.read — likely send-block or scheduling)"
+                    f"(time outside stream.read — GIL contention or scheduling)"
                 )
 
         # Layer 1 (#128): the capture read must never block unbounded inside
@@ -1268,7 +1280,7 @@ class AudioRecorder:
         if self.paused:
             # Paused (#350, D-034): the chunk was read and is dropped here, before
             # it is kept. Everything above -- the stall guards, the error counter,
-            # the read latency -- ran as in any recording; the silence diagnostic
+            # the read latency -- ran as in any recording; the check for sound
             # below rests. The iteration end is stamped so the loop timing stays
             # nominal.
             self._last_iteration_end_time = time.perf_counter()
@@ -1282,32 +1294,8 @@ class AudioRecorder:
         if self._recording_start_time is None:
             self._recording_start_time = time.time()
 
-        # Drop diagnostic: detect runs of exact-silence chunks.
-        # A normal microphone produces small but non-zero noise floor;
-        # exact all-zero samples mean PyAudio could not fetch fresh
-        # data (recording-loop stall, BT profile switch, etc.).
-        try:
-            samples = np.frombuffer(data, dtype=np.int16)
-            if samples.size > 0 and not np.any(samples):
-                self._silence_chunks_in_row += 1
-                silence_ms = self._silence_chunks_in_row * (CHUNK / RATE) * 1000
-                if silence_ms >= 200 and not self._silence_logged_flag:
-                    logger.warning(
-                        f"Audio drop detected: exact silence ongoing >= {silence_ms:.0f}ms "
-                        f"(possible mic stall or BT issue)"
-                    )
-                    self._silence_logged_flag = True
-            else:
-                if self._silence_logged_flag:
-                    silence_ms = self._silence_chunks_in_row * (CHUNK / RATE) * 1000
-                    logger.warning(
-                        f"Audio drop ended: total exact-silence duration ~{silence_ms:.0f}ms"
-                    )
-                self._silence_chunks_in_row = 0
-                self._silence_logged_flag = False
-        except Exception as drop_diag_err:
-            # Diagnostic must never break the recording loop
-            logger.debug(f"Drop diagnostic error (non-fatal): {drop_diag_err}")
+        if not self._heard_sound:
+            self._check_for_sound(data)
 
         # Block 1.5: mark iteration end-time for the next iteration's
         # gap measurement (set only on success — on failure paths we
@@ -1315,6 +1303,35 @@ class AudioRecorder:
         self._last_iteration_end_time = time.perf_counter()
 
         return True
+
+    def _check_for_sound(self, data):
+        """Alarm once when the first ten seconds bring no sound (#119, D-035).
+
+        Counted in kept chunks, so a pause does not count. One chunk of sound ends
+        the check for this recording: muting later on purpose never alarms."""
+        try:
+            kept = len(self.frames)
+            if kept <= SILENT_MIC_LEAD_IN_CHUNKS:
+                return
+            samples = np.frombuffer(data, dtype=np.int16)
+            if samples.max() > SILENT_MIC_PEAK or samples.min() < -SILENT_MIC_PEAK:
+                self._heard_sound = True
+            elif kept == SILENT_MIC_CHUNKS and self.recording:
+                logger.warning("No sound from the microphone so far, still recording. "
+                               "Muted? Wrong input device? Otherwise reconnect it.")
+                self.play_alarm()
+        except Exception as e:      # must never break the recording loop
+            logger.debug(f"Check for sound failed: {e}")
+
+    def play_alarm(self):
+        """The microphone alarm, at most once per recording (#119). Never raises and
+        never waits for the sound."""
+        if MIC_ALARM_ENABLED and not self._alarm_played:
+            self._alarm_played = True
+            try:
+                threading.Thread(target=_play_mic_alarm, name="MicAlarm", daemon=True).start()
+            except Exception as e:
+                logger.debug(f"Microphone alarm not started: {e}")
 
     def _begin_stall_abort(self) -> bool:
         """Stall watchdog fired (#128 Layer 1b): no full CHUNK became available

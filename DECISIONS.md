@@ -50,7 +50,8 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-031 | Hotkey suspend: the armed state ends only through visible user actions; crash recovery is the tool restart | Active |
 | D-032 | The built-in default may be a provider that trains by default; the opt-out is the user's own, documented step | Active |
 | D-033 | The settings app opens in German on a German Windows display language, English otherwise; a stored choice wins | Active; supersedes D-015, amends D-020 |
-| D-034 | Pause: a sub-state of the running recording on `Ctrl+Alt+P`; the start key resumes | Active; 2026-12-30 addendum (#251) — ending the live session no longer makes a resume wait |
+| D-034 | Pause: a sub-state of the running recording on `Ctrl+Alt+P`; the start key resumes | Active; 2026-12-30 addendum (#251) — ending the live session no longer makes a resume wait; 2026-12-31 addendum (#119) — the silence diagnostic gave way to the microphone alarm (D-035) |
+| D-035 | The tool's one sound: three short tones when the microphone delivers nothing | Active |
 
 ---
 
@@ -2431,3 +2432,42 @@ nothing.
 **2026-12-30 addendum (#251).** Ending the live session no longer waits for the
 network, so a resume pressed right after the pause no longer waits for it either.
 Everything else in this entry stands.
+
+**2026-12-31 addendum (#119).** The silence diagnostic is gone. The microphone alarm
+that took its place (D-035) does not count paused time either.
+
+## D-035 — The tool's one sound: three short tones when the microphone delivers nothing
+
+Decided 2026-12-30 (#119). This is the first sound the tool makes. Whoever dictates
+into another window does not see the console, and a sound still reaches them while
+there is something to save.
+
+**Set by the maintainer.** Three short, soft tones, then quiet, with no repetition
+within the recording. They are on by default and can be switched off
+(`sounds.microphone_alarm` in `personal_settings.json`; the console lines stay). The
+feature has to stay small. The issue names two occasions: about ten seconds of
+recording without any sound, after which the recording goes on, and a microphone that
+stops delivering, which ends it.
+
+**Added by the build.** The second occasion covers every recording that ends because
+its microphone is lost, a failed reconnect included, since for the user these are the
+same. And the two occasions share the one alarm: a recording that has alarmed for
+silence does not alarm again when it then loses its microphone.
+
+**Why only silence from the start.** A muted microphone looks like a dead one. So the
+first sound ends the check for that recording, and muting on purpose later stays
+quiet. The accepted price: a microphone that goes silent in the middle of a dictation
+but keeps delivering is not noticed.
+
+**The limits are measured** (figures in #119). Ten seconds, because five gave more
+false alarms, probably from a noise gate. A peak above two 16-bit steps, because a
+dead microphone delivers a filler of one or two, and at three the noise of a quiet
+room begins. Measure again before changing either; volume and pitch are free to
+adjust.
+
+Deliberately not built: a checkbox in the settings window, a start or stop sound, a
+console panel, a taskbar flash and a Windows notification. Each of these is a new
+discussion citing this entry.
+
+Respects D-001 (what is stored and retried is unchanged) and D-034 (pausing itself
+still makes no sound).

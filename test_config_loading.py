@@ -27,9 +27,10 @@ one. Every top-level entry now passes one gate in the reader (an unknown name wa
 with a nearest-name hint, a known block of the wrong type warns and is dropped, a
 `_`-prefixed key is never looked at), and the tuple that gate judges against is held
 to the shipped example and to the reads of both programs so it cannot become a second
-truth. The two blocks with real per-entry validation are checked where that validation
-lives, at module level below the reader: `push_to_talk` and `soniox_endpointing`, one
-fixture per rule family, each read back as the constants a running tool would use.
+truth. The three blocks with real per-entry validation are checked where that validation
+lives, at module level below the reader: `push_to_talk`, `soniox_endpointing` and
+`sounds` (#119), one fixture per rule family, each read back as the constants a running
+tool would use.
 Five complete historical files go the same way on every run (D-026's frozen-fixture
 rule -- the 2026-04, 2026-07, 2026-09 and 2026-11 shapes and a downgrade file), because a
 per-rule lane cannot show what a user actually meets, which is one whole file meeting
@@ -437,7 +438,7 @@ def test_never_raises(d):
 
 def test_block_types(d):
     """A known block of the wrong type warns and is dropped -- what `vocabulary`
-    has always done, now for all six, because a block dropped in silence is the
+    has always done, now for all of them, because a block dropped in silence is the
     gap D-026's warn duty closes. One warning per block, its siblings untouched,
     and the wording is the one `vocabulary` already had (the sibling blocks are
     not worth a second phrasing). An explicit null keeps its exemption: it says
@@ -668,6 +669,7 @@ _VALUES_PROBE = (
     " config.PTT_INSERT, config.PTT_TAP_WINDOW_S, config.PTT_MIN_HOLD_S,"
     " config.PTT_RELEASE_TAIL_S],"
     "'ep': config.soniox_live_endpointing_params(),"
+    "'alarm': config.MIC_ALARM_ENABLED,"
     "'hotkeys': config.HOTKEYS,"
     "'api': [config.DEFAULT_API, config.DEFAULT_API_IS_EXPLICIT],"
     "'context': config.SONIOX_CONTEXT,"
@@ -760,6 +762,12 @@ _VALUE_CASES = [
      {"push_to_talk": {"enabled": None, "tap_window_s": None}},
      1, ["push_to_talk.enabled 'None' invalid"],
      {"ptt": _PTT_DEFAULTS}),
+    ("alarm-default", {}, 0, [], {"alarm": True}),
+    ("alarm-off", {"sounds": {"microphone_alarm": False}}, 0, [], {"alarm": False}),
+    ("alarm-invalid", {"sounds": {"microphone_alarm": "false"}},
+     1, ["sounds.microphone_alarm 'false' invalid"], {"alarm": True}),
+    # an explicit null block is "nothing configured" and must not cost the start
+    ("alarm-null", {"sounds": None}, 0, [], {"alarm": True}),
     ("ep-bounds-low",
      {"soniox_endpointing": {"endpoint_sensitivity": -1.0,
                              "endpoint_latency_adjustment_level": 0,
@@ -2631,8 +2639,8 @@ def main():
         return 1
     print(f"\nOK: all {len(TEMPDIR_CASES) + len(PLAIN_CASES)} config-reading cases "
           f"pass (personal_settings: encoding, top-level shape, the block gate with "
-          f"its known-blocks guards, vocabulary shape, the push_to_talk and "
-          f"soniox_endpointing value rules, five frozen historical files, the "
+          f"its known-blocks guards, vocabulary shape, the push_to_talk, "
+          f"soniox_endpointing and sounds value rules, five frozen historical files, the "
           f"comment filter and the size guard on the vocabulary's way out and its "
           f"arrival in both real Soniox requests, the ElevenLabs keyterm filter and "
           f"its arrival in the real ElevenLabs request, the "

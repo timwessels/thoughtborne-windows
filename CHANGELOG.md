@@ -25,6 +25,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `pause_recording` line with a different one to the file, or use the settings app: move
   the pause to a different combo there first, then give your action its combo again. See
   D-034 (#350).
+- **Three short, soft tones when the microphone delivers nothing.** Whoever dictates into
+  another window does not see the console, and used to find out only after stopping that
+  nothing had been recorded. Now the tones play, once per recording, when about ten
+  seconds of recording have brought no sound at all, or when the recording ends because
+  the microphone is lost. The console says the same and what to do. Once a recording has
+  brought any sound, silence no longer counts, so muting the microphone in the middle of
+  a dictation stays quiet. To switch the tones off, put
+  `"sounds": {"microphone_alarm": false}` into `personal_settings.json`. The old check
+  for exact digital silence, which never fired, is gone. See D-035 (#119).
 - **The test ladder now follows a dictation all the way, from the microphone to the
   inserted text (#28).** Until now every station was tested on its own, so a mistake
   between two of them went unnoticed. The new driver, `test_dictation_path.py`, also
@@ -123,6 +132,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of the dictation, and `Ctrl+Alt+D` sent it off. Now Thoughtborne copies the
   dictation once more before it pastes. If the clipboard still holds something else after
   that, it is inserted as before, with a warning in the console (#255).
+- **A recording started at exactly the wrong moment can no longer stop the recording
+  loop,** which would have left the tool unable to record until a restart; found by
+  reading the code, not seen in use (#119).
 - **English dictation works on every engine, with nothing to switch.** Until now every
   request told the service to expect German. ElevenLabs and Soniox returned English
   speech correctly all the same, but the two free Groq engines turned it into broken
