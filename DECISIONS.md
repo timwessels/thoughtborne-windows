@@ -24,7 +24,7 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-005 | Settings-app launcher: venv-first (probed), system Python is the rescue lane | Retired 2026-08-21 by D-014 (#223) with the standalone lane; the stdlib-only constraint on the settings-app import chain still holds |
 | D-006 | Release assets: two fixed-name files, the ZIP is `git archive` of the tag | Active |
 | D-007 | In-place update never overwrites the running `setup.bat` | Active; 2026-12-31 addendum (#176) — setup updates the registered install folder, still never one derived from the script's location |
-| D-008 | Startup engine: an explicit `defaults.api` outranks the remembered one | Active; extended 2026-08-16 (#198); the built-in-default `(default)` marker and the fallback note retired by #200, a distinct active-pin tag added 2026-08-21 (#219); precedence untouched; the #178 wizard-preselect lane retired 2026-09-19 by D-028 (#332); narrowed 2026-09-19 by D-026 — a save removes an invalid `defaults.api`; 2026-11-17 addendum (#343) — the built-in default is `elevenlabs`, precedence untouched |
+| D-008 | Startup engine: an explicit `defaults.api` outranks the remembered one | Active; extended 2026-08-16 (#198); the built-in-default `(default)` marker and the fallback note retired by #200, a distinct active-pin tag added 2026-08-21 (#219); precedence untouched; the #178 wizard-preselect lane retired 2026-09-19 by D-028 (#332); narrowed 2026-09-19 by D-026 — a save removes an invalid `defaults.api`; 2026-11-17 addendum (#343) — the built-in default is `elevenlabs`, precedence untouched; 2026-12-31 addendum (D-038, #355) — an engine selected by its own hotkey is remembered too |
 | D-009 | Settings app: one window, focus don't refuse; ignore extends to pending inserts | Active; focus remedy strengthened 2026-08-16 (#203); narrowed 2026-08-21 (#217) — the recording-active ignore is gone |
 | D-010 | Settings app leaves the native ttk theme for `clam` + an explicit style module | Active, partly reversed — the light-over-dark call reversed by the 2026-08-22 addendum (#228); the clam / single-source / WCAG mechanics stand |
 | D-011 | Uninstaller keeps user data by default; the silent lane can never delete it | Active; 2026-12-31 addendum (#176) — the running check also asks for the tool's mutex |
@@ -35,7 +35,7 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-016 | The Windows app icon is the pixel mark on a hard-cornered dark-grey tile | Active |
 | D-017 | API keys come from the install directory's `.env` only | Active; 2026-11-17 addendum (#343) — the rule covers `ELEVENLABS_API_KEY` too |
 | D-018 | The console is built for 72 columns and up; there is no second form | Active |
-| D-019 | One canonical hotkey order, and one display grammar for keys | Active; narrowed 2026-09-08 (#290) — the footer's own order moved to `console_ui`; extended 2026-12-26 by D-034 (#350) — a thirteenth action, `pause_recording`, after cancel |
+| D-019 | One canonical hotkey order, and one display grammar for keys | Active; narrowed 2026-09-08 (#290) — the footer's own order moved to `console_ui`; extended 2026-12-26 by D-034 (#350) — a thirteenth action, `pause_recording`, after cancel; extended 2026-12-31 by D-038 (#355) — five engine actions after `switch_api`, shown in the engine list instead of the grid |
 | D-020 | Reset to defaults: the app's own settings, never the user's data | Active; extended 2026-09-19 by D-026 — the reset writes through the backup lane, the corrupt-file wording stops claiming loss; see D-008's 2026-11-17 addendum (#343); 2026-12-10 addendum (D-033, #349) — the reset writes the display-language default instead of English; 2026-12-31 addendum (D-035, D-037) — the reset also switches both notices back on |
 | D-021 | A checkout names its commit; an installed copy shows the release number alone | Active; extended 2026-09-10 (#306) — a `--dev` test build's suffix travels inside the files, so an installed copy can carry one |
 | D-022 | Mouse buttons are not hotkeys here; the supported route is an external remapper | Active; the pointer's form settled 2026-09-13 (#316) — a tip on how the route works, not a notice about what cannot be bound; the no-mouse-lane substance stands |
@@ -50,10 +50,11 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-031 | Hotkey suspend: the armed state ends only through visible user actions; crash recovery is the tool restart | Active |
 | D-032 | The built-in default may be a provider that trains by default; the opt-out is the user's own, documented step | Active |
 | D-033 | The settings app opens in German on a German Windows display language, English otherwise; a stored choice wins | Active; supersedes D-015, amends D-020; 2026-12-30 addendum (#184) — the console stays English |
-| D-034 | Pause: a sub-state of the running recording on `Ctrl+Alt+P`; the start key resumes | Active; 2026-12-30 addendum (#251) — ending the live session no longer makes a resume wait; 2026-12-31 addendum (#119) — the silence diagnostic gave way to the microphone alarm (D-035) |
-| D-035 | The tool's one sound: three short tones when the microphone delivers nothing | Active; 2026-12-31 addendum — the switch is in the settings window too |
+| D-034 | Pause: a sub-state of the running recording on `Ctrl+Alt+P`; the start key resumes | Active; 2026-12-30 addendum (#251) — ending the live session no longer makes a resume wait; 2026-12-31 addendum (#119) — the silence diagnostic gave way to the microphone alarm (D-035); 2026-12-31 addendum (D-038, #355) — the file engine steps in for every missing live session, not only after a pause |
+| D-035 | The tool's one sound: three short tones when the microphone delivers nothing | Active; 2026-12-31 addenda — the switch is in the settings window too; no longer the only sound, a failed engine selection has a tone of its own (D-038, #355) |
 | D-036 | The log records events, not content: no dictated text, no window titles, no switch | Active |
 | D-037 | The startup notice about a newer release: a version number, nothing else | Active; 2026-12-31 addendum — the switch is in the settings window too |
+| D-038 | Every engine has its own hotkey, and the engine selected at the stop transcribes | Active |
 
 ---
 
@@ -697,6 +698,10 @@ it the next time it starts — but only where nothing is configured:
   no longer hold. A save does not leave an invalid `defaults.api` as found: it backs the
   file up and removes the value (D-026). And the app only reads the engine memory, it
   never writes it (D-028).
+- **2026-12-31 addendum (D-038, #355).** An engine selected by its own hotkey is recorded
+  exactly like a `Ctrl+Alt+L` switch, a failed selection is not. Selecting the engine that
+  is already active is recorded as well: after a start that fell through to it, the key
+  press makes it a choice.
 
 Do not reintroduce: writing `personal_settings.json` from the running tool;
 persisting the carousel's fall-through engine; a "default"-worded fallback note on
@@ -1557,6 +1562,14 @@ KEYS grid grows to five rows with `quit` alone in the last one, the recording
 strip lists six keys, and the README tables and the Hotkeys tab gain a row. Where
 this entry says "twelve-action order", read the order of all actions. Nothing
 about the display grammar changes.
+
+**2026-12-31 addendum (D-038, #355).** The order grows to eighteen actions: the five
+`select_engine_…` stand after `switch_api`, in the order of the engines. The KEYS grid
+leaves them out, because their extra Shift would cost all its keys the shared lead. They
+stand in the engine list, by the same grammar: bare in front of the names under the shared
+lead, or, when there is none or a row would not fit, in full behind the names and without
+the descriptions. The list's header reads `next: Ctrl+Alt+L`, where this entry says
+`switch:`.
 
 Accepted edge: two *different* combos that share their final key and are both
 over budget shorten to the same `[...]+<key>` token. Reachable only with 14-cell
@@ -2485,6 +2498,9 @@ Everything else in this entry stands.
 **2026-12-31 addendum (#119).** The silence diagnostic is gone. The microphone alarm
 that took its place (D-035) does not count paused time either.
 
+**2026-12-31 addendum (D-038, #355).** The rule under *Soniox Live* now holds for every
+recording that stops on the live engine without a live session, not only after a pause.
+
 ## D-035 — The tool's one sound: three short tones when the microphone delivers nothing
 
 Decided 2026-12-30 (#119). This is the first sound the tool makes. Whoever dictates
@@ -2520,6 +2536,9 @@ Windows notification. Each of these is a new discussion citing this entry.
 2026-12-31, set by the maintainer: the switch is in the settings window, because that is
 where settings are meant to be. It had been left out for the amount of code, which turned
 out to be small.
+
+2026-12-31 (D-038, #355): the alarm is no longer the only sound. A failed engine selection
+plays one longer, lower tone. The alarm itself and the sounds not built are unchanged.
 
 Respects D-001 (what is stored and retried is unchanged) and D-034 (pausing itself
 still makes no sound).
@@ -2618,3 +2637,77 @@ given in D-035.
 Narrows D-026 for this one block (dated addendum there). Respects D-017 (that entry is
 about keys; a proxy is taken from the system exactly as the engines take it), D-018,
 D-020 (the reset switches the check back on, dated addendum there), D-021 and D-036.
+
+## D-038 — Every engine has its own hotkey, and the engine selected at the stop transcribes
+
+Decided 2026-12-31 (#355). The maintainer commissioned the outcome: select any engine
+without looking at the console, and never be left believing in a switch that did not
+happen. His first thought was a row of numbers, explicitly not as a requirement. How it
+works was left open, so everything below is the build's decision and his to correct.
+
+**The keys.** `Ctrl+Alt+Shift+1` to `5` select ElevenLabs, Soniox Live, Soniox, Groq
+Large and Groq Turbo, in both presets. The lists of Windows, Office, the browsers and
+the common editors and terminals show almost nothing on this row, and it is easy to
+remember: the usual `Ctrl+Alt`, plus Shift, plus the number shown next to the engine.
+On the maintainer's machine, the only one checked, all five were free. Rejected:
+
+- `Ctrl` or `Ctrl+Shift` with the digits: an easier reach, but browser tabs, Excel
+  formats, Explorer views and terminal tabs would be gone while the tool runs.
+- `Alt+Shift` with the digits: pressed without Ctrl, Alt may open a program's menu, and
+  the next text could end up there.
+- `Ctrl+Alt` with the digits: 2 and 3 are rejected (D-030), 4 and 6 are taken.
+- `Ctrl+Alt` with letters: the free ones on the left lie between the keys that send or
+  discard a dictation, and have no order to remember.
+- F-keys: a long reach, and F4 with a modifier missing closes a window or a tab.
+- Two steps, announce and pick: a state nobody can see.
+
+**The price.** Three modifiers in one hand are cramped, most of all with the 1, and
+nobody has tried it yet. It was accepted because the engine changes far less often than
+a dictation starts: the maintainer's logs of six weeks show dictations on 44 days and
+engine changes on five of them. AltGr is Ctrl+Alt to Windows, so AltGr+Shift+digit works
+with two hands. It also means that layouts with characters there lose them: on "French
+(Standard, AZERTY)" these are `À É È Ê`.
+
+**Known remainder: `Ctrl+Alt+4` still exits the tool.** If Shift is missing when
+selecting engine 4, the tool ends without a sound. A running recording is saved, but the
+next dictation would go nowhere. Exit stays there all the same: every user would have to
+relearn it, and each free key with `Ctrl+Alt` has slips of its own (K lies next to L,
+the key for the next engine).
+
+**Not settled:** whether Windows also changes the input language when several keyboard
+layouts are installed and a switching shortcut with Shift is assigned. It was not
+tested, because it would affect every row with Shift.
+
+**A key belongs to an engine, not to a place in the list.** The actions are named after
+the engine ids that `defaults.api` uses (`select_engine_soniox_live`), not after a
+number or a model version. A changed lineup never moves a key someone has learned, even
+if the digits then no longer count up. `Ctrl+Alt+L` stays, for whoever uses only two
+engines or looks at the console anyway.
+
+**The engine selected at the stop transcribes the whole recording,** whichever key
+selected it, `Ctrl+Alt+L` included. Before, a recording started on Soniox Live kept its
+live session to the end, while the console already named the new engine. It is decided
+at the stop, not at the key press, so whoever goes back to Soniox Live in time still
+gets the whole live text. For that, the audio keeps streaming to Soniox until the stop
+even after another engine is selected. If a file engine is selected at the stop, the live
+session ends without a text. If Soniox Live is selected and there is no session, the
+Soniox file engine takes the saved recording. The price: text already streamed is
+discarded, and the new engine's waiting time applies. A transcription already running
+keeps its engine. Not chosen: starting a live session in the middle of a recording,
+because how the service takes such a backlog has not been measured.
+
+**A failed selection is heard:** one longer, lower tone, the engine stays, and the
+console says why. It is not the alarm's three tones (D-035), because during a recording
+those mean a dead microphone and could make someone stop a healthy dictation. It has no
+switch, and the alarm's switch does not silence it: it only ever answers a key press
+that did not work. A successful selection is silent, and so is `Ctrl+Alt+L` when it
+finds no other engine. What the tone does not cover: a key that is there but wrong
+counts as a successful selection and shows only at the dictation, and a combination held
+by another program never reaches the tool (the console names it at the start, #340).
+
+**Existing settings files.** As in D-034, the shipped default wins over an entry that
+binds one of the five to another action, with the usual warning; the changelog names
+them.
+
+Respects D-001, D-012, D-018, D-024, D-027, D-028 and D-030. Dated addenda in D-008,
+D-019, D-034 and D-035. Supersedes nothing.

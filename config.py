@@ -562,15 +562,18 @@ DEFAULT_API = BUILTIN_DEFAULT_API
 # (engine_memory.py) exactly like any other explicit value.
 DEFAULT_API_IS_EXPLICIT = False
 AVAILABLE_APIS = ["elevenlabs", "soniox-live", "soniox", "groq-large", "groq"]  # Carousel order (Ctrl+Alt+L)
+# Hotkey action -> the engine it selects (#355, D-038). Named after the engine, not after
+# its place in the list, so a changed lineup never moves a key a user has learned.
+ENGINE_ACTIONS = {f"select_engine_{api.replace('-', '_')}": api for api in AVAILABLE_APIS}
 
 # ===== API DISPLAY (single source of truth, #30/#37) =====
 # One label set for everything user-facing: the status block, the API lineup,
 # and the transcribers' get_name(). Labels and descriptors match the README
 # model-lineup wording (#47); if this wording ever changes, change README.md
 # and README.de.md in the same commit (bilingual rule in AGENTS.md).
-# With today's labels a descriptor fits in 30 characters at most: the masthead row
-# of a pinned engine adds " (default)", and nothing there wraps or truncates, so a
-# longer one pushes out the 70-cell frame (D-018; test_console_ui pins each engine).
+# With today's labels a descriptor fits in 29 characters at most: the masthead row of a
+# pinned engine starts with its key and ends with " (default)". A longer one costs every
+# engine list its descriptors (console_ui._model_zone; test_console_ui pins each engine).
 # AVAILABLE_APIS above stays the only ordering source.
 API_DISPLAY = {
     "elevenlabs":  {"label": "ElevenLabs Scribe v3", "descriptor": "excellent quality, fast"},
@@ -1449,6 +1452,11 @@ DEFAULT_HOTKEYS = {
     'pause_recording': 'ctrl+alt+p',           # P = Pause / resume the running recording (#350, D-034)
     'retry_last_failed': 'ctrl+alt+r',         # R = Retry last transcription (a failed one first)
     'switch_api': 'ctrl+alt+l',                # L = Cycle transcription APIs
+    'select_engine_elevenlabs': 'ctrl+alt+shift+1',   # 1-5 = Select one engine directly (#355, D-038)
+    'select_engine_soniox_live': 'ctrl+alt+shift+2',
+    'select_engine_soniox': 'ctrl+alt+shift+3',
+    'select_engine_groq_large': 'ctrl+alt+shift+4',
+    'select_engine_groq': 'ctrl+alt+shift+5',
     'open_history': 'ctrl+alt+6',              # 6 = Open the history folder in Explorer (#50)
     'open_settings': 'ctrl+alt+g',             # G = Open the settings app (gear) (#164)
     'test_transcription': 'ctrl+alt+t',        # T = Test transcription

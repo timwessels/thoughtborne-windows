@@ -34,6 +34,7 @@ import logging
 import threading
 import datetime
 import subprocess
+from functools import partial
 from pathlib import Path
 from typing import List, Optional, NamedTuple, Tuple
 from logging.handlers import RotatingFileHandler, QueueHandler, QueueListener
@@ -50,6 +51,7 @@ from config import (
     HOTKEYS, STATUS_UPDATE_INTERVAL, MAX_PARALLEL_TRANSCRIPTIONS,
     SCRIPT_DIR, VERSION, VERSION_DISPLAY, VERSION_LOG, UPDATE_CHECK_ENABLED,
     DEFAULT_API, DEFAULT_API_IS_EXPLICIT, AVAILABLE_APIS, API_DISPLAY, ENGINE_TOKENS,
+    ENGINE_ACTIONS,
     engine_has_key, ALLOW_SECOND_INSTANCE,
     ARCHIVE_FOLDER, HISTORY_FOLDER,
     migrate_legacy_archives, replay_import_warnings, mistrigger_key_map,
@@ -65,6 +67,7 @@ from audio_handler import (
     AudioRecorder, recover_partial_files,
     write_retry_marker, recover_salvaged_recordings,
     delete_retry_marker, delete_superseded_retry_markers,
+    play_engine_not_selected,
     is_retry_marker_announced, mark_retry_marker_announced,
     _RECOVERED_ARCHIVE_RE,
 )
@@ -666,7 +669,7 @@ class ThoughtborneApp:
             self.audio_recorder = AudioRecorder()
             # Startup engine (#193, D-008): an explicit personal_settings
             # 'defaults.api' (#55) outranks the engine remembered from the last
-            # Ctrl+Alt+L switch -- deliberate configuration beats an implicitly
+            # switch -- deliberate configuration beats an implicitly
             # recorded preference; the memory fills the gap where nothing is
             # configured. A missing, corrupt, or stale state file reads as None
             # and the normal default chain applies.
@@ -888,7 +891,7 @@ class ThoughtborneApp:
         """Process a recording in a separate thread"""
         thread_name = threading.current_thread().name
 
-        # Use the transcriber that was active when recording started
+        # Without a handover: the selected engine
         if transcriber is None:
             transcriber = self.transcriber
 
@@ -1193,7 +1196,7 @@ class ThoughtborneApp:
     def _soniox_file_transcriber(self) -> SonioxAsyncTranscriber:
         """The one cached Soniox file transcriber, built on first use under the
         init lock. Two callers: the empty-live fallback (_try_fallback) and the
-        stop of a paused Soniox Live recording (_stop_prologue, D-034). Raises
+        stop of a recording without a live session (_stop_prologue, D-038). Raises
         whatever the constructor raises (a missing key); each caller handles
         that in its own way."""
         with self._fallback_init_lock:
@@ -1533,30 +1536,7 @@ class ThoughtborneApp:
                     logger.debug(f"Construction failed for {next_api}: {e}", exc_info=True)
                     continue
 
-                old_label = self.transcriber.get_name()
-                # Slot-IDs stay file-only; the console dim ticker speaks display
-                # labels, the panel is the surface (#44/#109).
-                logger.info(f"Switching API from {self.current_api} to {next_api}", extra=FILE_ONLY)
-                self.transcriber = new_transcriber
-                self.current_api = next_api
-                new_label = self.transcriber.get_name()
-                logger.info(f"Successfully switched to {new_label}", extra=FILE_ONLY)
-                self._ticker(f"switch: {old_label} -> {new_label}")
-                switch_key = self._show('switch_api')
-                self._emit_block(
-                    'switched',
-                    lambda ansi: console_ui.render_switched_panel(
-                        new_label, self._lineup_data(), switch_key,
-                        ansi=ansi))
-                # Remember the pick for the next start (#193, D-008). After the
-                # panel, so nothing user-visible waits on the disk, and never
-                # raising (engine_memory's contract) so it cannot disturb the
-                # listener thread. Recorded even while a defaults.api pin outranks
-                # it: the file stays truthful, and warm if the pin is ever removed.
-                if not engine_memory.write_last_engine(self._state_path, next_api, AVAILABLE_APIS):
-                    logger.warning(f"Could not record '{next_api}' in "
-                                   f"{engine_memory.STATE_FILENAME} -- the next start "
-                                   f"will not open on it", extra=FILE_ONLY)
+                self._adopt_engine(next_api, new_transcriber)
                 return
 
             # Full circle: no other entry is constructible -- stay put.
@@ -1576,6 +1556,67 @@ class ThoughtborneApp:
 
         except Exception as e:
             logger.error(f"Error in API switch: {e}", exc_info=True)
+
+    def select_engine(self, api):
+        """Select one engine by its own hotkey (#355, D-038), whichever is active now. Runs
+        on the hotkey-listener thread, like switch_api. Whoever presses it need not look at
+        the console, so a selection that fails is also heard; the engine then stays."""
+        if self._keyless:
+            play_engine_not_selected()
+            self._notify_keyless()
+            return
+        if api == self.current_api:
+            self._adopt_engine(api, self.transcriber)
+            return
+        try:
+            transcriber = create_transcriber(api)
+        except Exception as e:
+            play_engine_not_selected()
+            current_label = self.transcriber.get_name()
+            logger.error(f"{api} not selected ({_describe_construction_failure(e)}) "
+                         f"-- staying on {current_label}", extra=FILE_ONLY)
+            logger.debug(f"Construction failed for {api}: {e}", exc_info=True)
+            missing = [e.env_var] if isinstance(e, MissingAPIKeyError) else []
+            switch_key = self._show('switch_api')
+            settings_key = self._show('open_settings')
+            self._emit_block(
+                'switch-failed',
+                lambda ansi: console_ui.render_switch_failed(
+                    current_label, self._lineup_data(), switch_key, settings_key,
+                    missing, wanted=API_DISPLAY[api]["label"], ansi=ansi))
+            return
+        self._adopt_engine(api, transcriber)
+
+    def _adopt_engine(self, api, transcriber):
+        """Make this the selected engine, show it and remember it. Selecting the engine that
+        is already active replaces nothing, but it is remembered as well: after a start that
+        fell through to it, the key press makes it the user's choice (D-008)."""
+        already = api == self.current_api
+        new_label = transcriber.get_name()
+        if not already:
+            old_label = self.transcriber.get_name()
+            # Slot-IDs stay file-only; the console dim ticker speaks display
+            # labels, the panel is the surface (#44/#109).
+            logger.info(f"Switching API from {self.current_api} to {api}", extra=FILE_ONLY)
+            self.transcriber = transcriber
+            self.current_api = api
+            logger.info(f"Successfully switched to {new_label}", extra=FILE_ONLY)
+            self._ticker(f"switch: {old_label} -> {new_label}")
+        switch_key = self._show('switch_api')
+        self._emit_block(
+            'switched',
+            lambda ansi: console_ui.render_switched_panel(
+                new_label, self._lineup_data(), switch_key,
+                already=already, ansi=ansi))
+        # Remember the pick for the next start (#193, D-008). After the
+        # panel, so nothing user-visible waits on the disk, and never
+        # raising (engine_memory's contract) so it cannot disturb the
+        # listener thread. Recorded even while a defaults.api pin outranks
+        # it: the file stays truthful, and warm if the pin is ever removed.
+        if not engine_memory.write_last_engine(self._state_path, api, AVAILABLE_APIS):
+            logger.warning(f"Could not record '{api}' in "
+                           f"{engine_memory.STATE_FILENAME} -- the next start "
+                           f"will not open on it", extra=FILE_ONLY)
 
     # ===== HOTKEY CALLBACKS =====
 
@@ -1711,9 +1752,10 @@ class ThoughtborneApp:
         into this dictation. And a session that cannot start costs neither the
         recording nor push-to-talk: the text then comes from the saved file."""
         live = None
-        if self.transcriber.is_live:
+        selected = self.transcriber     # read once: push-to-talk is not on the hotkey thread
+        if selected.is_live:
             try:
-                live = self.transcriber.start_session(self.audio_recorder.frames)
+                live = selected.start_session(self.audio_recorder.frames)
             except Exception as e:
                 logger.error(f"Live session could not start, the text will come from the "
                              f"saved recording: {e}", exc_info=True)
@@ -1768,23 +1810,26 @@ class ThoughtborneApp:
         insert-last-text branch to guard (the no-insert action, and the PTT stop
         for its own documented reason) -- and log the duration. The session comes
         before the stop because a recording started while the microphone still
-        closes puts its own into the field (#251). After a mid-recording engine
-        switch the worker still gets the session that recorded, not the engine
-        now in charge. A recording that had a pause never hands over a live
-        transcriber: its session ended at the first pause, so where the engine in
-        charge is the live one, the Soniox file engine takes the saved file
-        instead, as an ordinary file run (D-034).
+        closes puts its own into the field (#251). The engine selected now
+        transcribes the whole recording, whichever was selected while it ran (D-038).
+        If that is a file engine, a session still running is ended without a text. If
+        it is the live one and there is no session -- a pause ended it (D-034), it could
+        not start, or a file engine was selected at the start -- the Soniox file engine
+        takes the saved file instead, as an ordinary file run.
 
         Returns (frames, duration, sidecar, recording_transcriber)."""
-        had_pause = self.audio_recorder.had_pause   # this recording's, read before the stop
+        selected = self.transcriber
         live = self._active_live_transcriber
         self._active_live_transcriber = None
+        if live is not None and not selected.is_live:
+            live.cancel_session()
+            live = None
         frames, duration = self.audio_recorder.stop_recording()
         sidecar = self.audio_recorder.take_finished_sidecar()
         if debounce_action is not None:
             self._stop_insert_debounce[debounce_action] = time.time()
-        recording_transcriber = live or self.transcriber
-        if had_pause and recording_transcriber.is_live:
+        recording_transcriber = live or selected
+        if live is None and selected.is_live:
             try:
                 recording_transcriber = self._soniox_file_transcriber()
             except Exception as e:
@@ -2715,15 +2760,15 @@ class ThoughtborneApp:
 
     def _lineup_data(self):
         """MODEL lineup rows for the renderer: (label, descriptor, is_current,
-        has_key) in AVAILABLE_APIS order (labels/descriptors from #30). has_key
-        is False when the engine's key env var is absent -> the renderer greys
-        that row (#200). A keyless start has current_api None, so no row is
-        current and every row is greyed (the shop-window masthead)."""
+        has_key, display_combo) in AVAILABLE_APIS order (labels/descriptors from
+        #30). has_key is False when the engine's key env var is absent -> the
+        renderer greys that row (#200). A keyless start has current_api None, so no
+        row is current and every row is greyed (the shop-window masthead)."""
         def entry(a):
             e = API_DISPLAY.get(a)
             return (e["label"], e["descriptor"]) if e else (a, "")
-        return [(*entry(a), a == self.current_api, engine_has_key(a))
-                for a in AVAILABLE_APIS]
+        return [(*entry(a), a == self.current_api, engine_has_key(a), self._show(name))
+                for name, a in ENGINE_ACTIONS.items()]
 
     def _lost_actions(self):
         """The actions whose combo another application already holds, read live
@@ -2956,6 +3001,8 @@ class ThoughtborneApp:
             'test_transcription': self.on_test_transcription,
             'exit_program': self.on_exit_program,
         }
+        callbacks.update((name, partial(self.select_engine, api))
+                         for name, api in ENGINE_ACTIONS.items())
 
         # D-029: a toggle partner shares start_recording's combo, so the plan
         # drops it by name -- one registration for the shared combo, and an
@@ -3021,7 +3068,8 @@ class ThoughtborneApp:
         # guidance line under the greyed lineup; on a keyless start with a stolen
         # combo both yellow lines stand, each saying its own thing. Recovery gets
         # its own prominent panel after this one (#78).
-        keys = self._pairs()
+        # The engine hotkeys stand in the lineup, not in the grid (D-038).
+        keys = self._pairs(HOTKEYS.keys() - ENGINE_ACTIONS.keys())
         lineup = self._lineup_data()
         guidance = None
         if self._keyless:

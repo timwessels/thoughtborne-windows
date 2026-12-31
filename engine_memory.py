@@ -4,7 +4,7 @@ A successful engine switch is recorded in a small machine-written state file
 beside the project files, so the next start opens on it instead of always on the
 built-in default. Only a deliberate switch is ever recorded -- never the startup
 carousel's fall-through, which is an outage rather than a choice. The tool
-(`thoughtborne.py`, Ctrl+Alt+L) is the one writer: the settings app only READS
+(`thoughtborne.py`, its engine hotkeys) is the one writer: the settings app only READS
 this file, to name the engine its remember-mode radio will start on (D-028).
 
 The state file is NOT a settings file: `personal_settings.json` stays
@@ -32,7 +32,7 @@ STATE_FILENAME = "runtime_state.json"
 # nothing. Mirrors the personal_settings.example.json house style.
 STATE_COMMENT = (
     "Written by Thoughtborne itself -- not a settings file. It records the engine "
-    "you last selected with the switch hotkey, so the next start opens on it. Safe "
+    "you last selected with a hotkey, so the next start opens on it. Safe "
     "to delete; it is recreated on the next switch. Your own settings live in "
     "personal_settings.json, whose 'defaults.api' outranks this file."
 )

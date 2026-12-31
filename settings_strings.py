@@ -204,9 +204,9 @@ _EN = {
     "hotkeys.preset.fkeys.body": (
         "Three F-keys, three families: F8 engine, F9 record, F10 deliver. The bare "
         "key is the everyday move (F9 starts, F10 inserts), Ctrl the important "
-        "sibling (cancel, send, switch engine), Ctrl+Alt the rare technical one; "
-        "the pause (Ctrl+Alt+P) and the housekeeping keys (history, self-test, "
-        "exit) stay the same as in the letter preset."),
+        "sibling (cancel, send, next engine), Ctrl+Alt the rare technical one; "
+        "the pause (Ctrl+Alt+P), the shortcut of each engine and the housekeeping "
+        "keys (history, self-test, exit) stay the same as in the letter preset."),
     "hotkeys.preset.fkeys.caveat": (
         "One caveat: the F5–F11 band carries debug actions in most IDEs — if you "
         "debug a lot, stay on the letter preset or override single keys. On a "
@@ -230,7 +230,7 @@ _EN = {
         "This key can't be bound — use letters, digits, F1–F24, the navigation "
         "and arrow keys, the numpad, Pause or Scroll Lock."),
     "capture.invalid": "Not a usable combo ({detail}).",
-    "capture.collision": "Already used by: {action}",
+    "capture.collision": "Already used by \"{action}\"",
     "capture.toggle_pair": "This combo now starts and stops recording.",
     "hotkeys.mouse.title": "Tip: Use a mouse button as a hotkey",
     "hotkeys.mouse.body": (
@@ -254,7 +254,12 @@ _EN = {
     "action.cancel_recording": "Cancel recording",
     "action.pause_recording": "Pause / resume recording",
     "action.retry_last_failed": "Retry last transcription",
-    "action.switch_api": "Switch engine",
+    "action.switch_api": "Next engine",
+    "action.select_engine_elevenlabs": "Engine: ElevenLabs Scribe v3",
+    "action.select_engine_soniox_live": "Engine: Soniox Live v6",
+    "action.select_engine_soniox": "Engine: Soniox v6",
+    "action.select_engine_groq_large": "Engine: Groq Whisper Large v3",
+    "action.select_engine_groq": "Engine: Groq Whisper Turbo v3",
     "action.open_history": "Open history folder",
     "action.open_settings": "Open settings (gear)",
     "action.test_transcription": "Self-test (bundled test audio)",
@@ -267,10 +272,10 @@ _EN = {
         "How Thoughtborne chooses its engine at startup — pick one of two modes. "
         "Keep starting on the engine you last switched to (Thoughtborne remembers "
         "it for you), or always start on one fixed engine no matter what you switch "
-        "to while dictating. Either way, the key for switching engines (by default "
-        "Ctrl+Alt+L) still cycles through all the engines at any time while the "
-        "tool runs. The engines differ in quality and speed; the model lineup in "
-        "the README has the details."),
+        "to while dictating. Either way, you can switch at any time while the tool "
+        "runs: with the shortcut shown below each engine, or step by step with the "
+        "\"Next engine\" key (by default Ctrl+Alt+L). The engines differ in quality "
+        "and speed; the model lineup in the README has the details."),
     "behavior.engine.mode.remember": "Start with the engine I last switched to",
     "behavior.engine.mode.fixed": "Always start with:",
     "behavior.engine.remember.current": "Currently remembered: {engine}",
@@ -688,9 +693,10 @@ _DE = {
     "hotkeys.preset.fkeys.body": (
         "Drei F-Tasten, drei Familien: F8 Engine, F9 Aufnahme, F10 Abliefern. Die "
         "blanke Taste ist der Alltag (F9 startet, F10 fügt ein), Ctrl der wichtige "
-        "Geschwister-Fall (abbrechen, senden, Engine wechseln), Ctrl+Alt der "
-        "seltene technische; die Pause (Ctrl+Alt+P) und die Verwaltungs-Tasten "
-        "(History, Selbsttest, Beenden) bleiben wie im Buchstaben-Schema."),
+        "Geschwister-Fall (abbrechen, senden, nächste Engine), Ctrl+Alt der "
+        "seltene technische; die Pause (Ctrl+Alt+P), die Tastenkombinationen der "
+        "einzelnen Engines und die Verwaltungs-Tasten (History, Selbsttest, "
+        "Beenden) bleiben wie im Buchstaben-Schema."),
     "hotkeys.preset.fkeys.caveat": (
         "Ein Vorbehalt: Das Band F5–F11 ist in den meisten IDEs mit Debug-Aktionen "
         "belegt – wer viel debuggt, bleibt beim Buchstaben-Schema oder passt "
@@ -716,7 +722,7 @@ _DE = {
         "Navigations- und Pfeiltasten, Ziffernblock, Pause oder Rollen "
         "verwenden."),
     "capture.invalid": "Keine verwendbare Kombination ({detail}).",
-    "capture.collision": "Schon vergeben an: {action}",
+    "capture.collision": "Schon vergeben an „{action}“",
     "capture.toggle_pair": "Diese Kombination startet und stoppt jetzt die Aufnahme.",
     "hotkeys.mouse.title": "Tipp: Eine Maustaste als Hotkey verwenden",
     "hotkeys.mouse.body": (
@@ -737,7 +743,12 @@ _DE = {
     "action.cancel_recording": "Aufnahme abbrechen",
     "action.pause_recording": "Aufnahme pausieren / fortsetzen",
     "action.retry_last_failed": "Letzte Transkription wiederholen",
-    "action.switch_api": "Engine wechseln",
+    "action.switch_api": "Nächste Engine",
+    "action.select_engine_elevenlabs": "Engine: ElevenLabs Scribe v3",
+    "action.select_engine_soniox_live": "Engine: Soniox Live v6",
+    "action.select_engine_soniox": "Engine: Soniox v6",
+    "action.select_engine_groq_large": "Engine: Groq Whisper Large v3",
+    "action.select_engine_groq": "Engine: Groq Whisper Turbo v3",
     "action.open_history": "History-Ordner öffnen",
     "action.open_settings": "Einstellungen öffnen (Zahnrad)",
     "action.test_transcription": "Selbsttest (mitgeliefertes Test-Audio)",
@@ -750,10 +761,11 @@ _DE = {
         "Wie Thoughtborne beim Start seine Engine wählt – zwei Modi zur Wahl. "
         "Entweder mit der Engine starten, auf die du zuletzt gewechselt hast "
         "(Thoughtborne merkt sie sich), oder immer mit einer festen Engine starten, "
-        "egal was du beim Diktieren umschaltest. In beiden Fällen wechselt die Taste "
-        "zum Umschalten (standardmäßig Ctrl+Alt+L) im laufenden Betrieb jederzeit "
-        "durch alle Engines. Die Engines unterscheiden sich in Qualität und Tempo; "
-        "Details in der Modell-Aufstellung im README."),
+        "egal was du beim Diktieren umschaltest. In beiden Fällen kannst du im "
+        "laufenden Betrieb jederzeit wechseln: mit der Tastenkombination, die unter "
+        "jeder Engine steht, oder Schritt für Schritt mit der Taste „Nächste Engine“ "
+        "(standardmäßig Ctrl+Alt+L). Die Engines unterscheiden sich in Qualität und "
+        "Tempo; Details in der Modell-Aufstellung im README."),
     "behavior.engine.mode.remember": "Mit der zuletzt gewählten Engine starten",
     "behavior.engine.mode.fixed": "Immer starten mit:",
     "behavior.engine.remember.current": "Zurzeit gemerkt: {engine}",

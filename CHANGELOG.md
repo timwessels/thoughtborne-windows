@@ -25,6 +25,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `pause_recording` line with a different one to the file, or use the settings app: move
   the pause to a different combo there first, then give your action its combo again. See
   D-034 (#350).
+- **Every engine has its own hotkey, so you can switch without looking at the console.**
+  `Ctrl+Alt+Shift+1` selects ElevenLabs Scribe v3, `Ctrl+Alt+Shift+2` Soniox Live v6,
+  `Ctrl+Alt+Shift+3` Soniox v6, `Ctrl+Alt+Shift+4` Groq Whisper Large v3 and
+  `Ctrl+Alt+Shift+5` Groq Whisper Turbo v3, whichever engine is active. `Ctrl+Alt+L` still
+  steps to the next one, and an engine selected either way is remembered for the next
+  start. If the selection is not possible, for example because the API key is missing, one
+  longer, low tone plays, the previous engine stays and the console says why. The console
+  and the settings app show the combination next to each engine, and all five can be
+  changed like every other hotkey. Hold Shift until the digit is pressed: `Ctrl+Alt+4`
+  exits the tool. **If your `personal_settings.json` binds one of the five combinations to
+  another action,** the engine now takes it: your entry is ignored with a warning in
+  `thoughtborne.log` and that action is back on its default. To keep your combination, add
+  a line for that engine with a different one (the example file lists the action names), or
+  use the settings app: move the engine first, then give your action its combination
+  again. See D-038 (#355).
 - **Three short, soft tones when the microphone delivers nothing.** Whoever dictates into
   another window does not see the console, and used to find out only after stopping that
   nothing had been recorded. Now the tones play, once per recording, when about ten
@@ -65,6 +80,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failed recording is waiting, and it does not reach back past a restart of the tool. The
   labels in the key overview and the settings app no longer say "failed". See the
   2026-12-26 addendum to D-001 (#351).
+- **The engine selected when you stop transcribes the recording.** Whoever switched from
+  Soniox Live to another engine in the middle of a recording was told that the new one was
+  now transcribing, but still got the text from Soniox Live. Now it comes from the new
+  engine, for the whole recording and with that engine's waiting time. This holds for
+  `Ctrl+Alt+L` too. After a switch to Soniox Live during a recording, the Soniox file engine
+  transcribes it, as before, but the console no longer reports an empty live result first.
+  See D-038 (#355).
 - **A dead connection is reported sooner, with one limit for every engine.** Connecting to
   a service now takes at most 5 seconds per server address. Until now ElevenLabs had 10
   seconds, and the Soniox file engine had no limit of its own and could take over 40

@@ -1103,6 +1103,11 @@ PRESET_FKEYS = {   # keys in the canonical DEFAULT_HOTKEYS order (D-019)
     "pause_recording": "ctrl+alt+p",
     "retry_last_failed": "shift+f8",
     "switch_api": "ctrl+f8",
+    "select_engine_elevenlabs": "ctrl+alt+shift+1",   # the same in both presets (#355)
+    "select_engine_soniox_live": "ctrl+alt+shift+2",
+    "select_engine_soniox": "ctrl+alt+shift+3",
+    "select_engine_groq_large": "ctrl+alt+shift+4",
+    "select_engine_groq": "ctrl+alt+shift+5",
     "open_history": "ctrl+alt+6",
     "open_settings": "ctrl+alt+g",   # housekeeping stays on Ctrl+Alt (#164)
     "test_transcription": "ctrl+alt+t",

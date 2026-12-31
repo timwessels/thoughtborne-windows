@@ -58,12 +58,16 @@ What it pins:
   - Every recording gets a live session of its own on its own audio, whether the
     start key or push-to-talk began it, and none with a file engine. A session that
     cannot start does not stop the recording (#251).
+  - The engine selected at the stop transcribes, on all five stop paths, whichever one was
+    selected while the recording ran (#355, D-038): a live session whose engine is no
+    longer selected is ended once and hands over nothing.
   - The two FILE_ONLY log lines that used to name shipped keys now name the
     effective combos (D-019).
   - A static guard that no literal `wait_for_keys=['...']` / `trigger_keys=['...']`
     can come back unnoticed, and one that the callback table the app registers
-    from covers exactly the actions of DEFAULT_HOTKEYS (#350): the app indexes it
-    per action, so a missing entry would first show as a crash at a Windows start.
+    from covers the actions of DEFAULT_HOTKEYS (#350): the app indexes it per action,
+    so a missing entry would first show as a crash at a Windows start. The engine
+    hotkeys, added by a loop, are test_hotkey_shortfall_wiring.py's.
 """
 import ast
 import contextlib
@@ -579,8 +583,8 @@ def test_deliver_matrix_of_the_four_stop_flows():
     }
     for action, flags in expected.items():
         app = _FakeApp(recording=True)
-        live = _FakeTranscriber()
-        app._active_live_transcriber = live
+        app.transcriber = _FakeLive()
+        live = app._active_live_transcriber = _FakeLive()
         with scheme():
             _stop(app, action)
         effective = _effective(app.starts[-1])
@@ -588,9 +592,8 @@ def test_deliver_matrix_of_the_four_stop_flows():
             assert effective[flag] is value, (action, flag, effective)
         # The live handover, captured BEFORE the field is cleared: the session
         # that recorded is the one that transcribes. Losing it degrades
-        # invisibly -- the worker falls back to the current engine, which is the
-        # right one in every case but the mid-recording engine switch.
-        assert effective['transcriber_override'] is live, (action, effective)
+        # invisibly -- the text then comes late, from the saved file.
+        assert effective['transcriber_override'] is live and not live.cancels, (action, effective)
         assert app._active_live_transcriber is None, action
         assert effective['sidecar'] is app.audio_recorder.sidecar_handle, (action, effective)
     # Shape pin, and deliberately no more: with no live session the flows still
@@ -600,6 +603,36 @@ def test_deliver_matrix_of_the_four_stop_flows():
     with scheme():
         _stop(app, 'stop_recording_keyboard')
     assert app.starts[-1]['transcriber_override'] is app.transcriber, app.starts
+
+
+def test_the_engine_selected_at_the_stop_transcribes():
+    # D-038, on all five stop paths. An engine selected while the recording runs takes
+    # over all of it: a running live session is ended once and hands over nothing, and the
+    # live engine without a session leaves the saved file to the Soniox file engine.
+    # Selected back in time, a session goes on as if nothing had been pressed.
+    def ptt_stop(app):
+        app._ptt_insert, app._ptt_owns_recording = 'clipboard', True
+        _FakeApp._ptt_stop_and_insert(app)
+
+    flows = {action: (lambda app, action=action: _stop(app, action))
+             for action in _STOP_ACTIONS}
+    flows['push-to-talk'] = ptt_stop
+    with scheme():
+        for name, stop in flows.items():
+            live, file = _FakeLive(), _FakeTranscriber()
+            for picks, want, cancels in (
+                    ((live, file), "selected", 1), ((live, file, _FakeLive()), "session", 0),
+                    ((file, live), "soniox file", 0), ((file, live, file), "selected", 0)):
+                live.sessions.clear()
+                app = _recording_with(picks[0])
+                for engine in picks[1:]:
+                    app.transcriber = engine
+                stop(app)
+                expected = {"selected": app.transcriber, "soniox file": app._fallback_async,
+                            "session": (live.sessions or [None])[0]}[want]
+                assert app.starts[-1]['transcriber_override'] is expected, (name, picks, want)
+                assert sum(s.cancels for s in live.sessions) == cancels, (name, picks)
+                assert app._active_live_transcriber is None, (name, picks)
 
 
 def test_no_insert_flow_never_inserts_later():
@@ -684,8 +717,8 @@ def test_ptt_stop_delivers_the_handover_and_its_mode_kwargs():
         app = _FakeApp(recording=True)
         app._ptt_insert = mode
         app._ptt_owns_recording = True
-        live = _FakeTranscriber()
-        app._active_live_transcriber = live
+        app.transcriber = _FakeLive()
+        live = app._active_live_transcriber = _FakeLive()
         with ptt_trigger('lctrl'):
             _FakeApp._ptt_stop_and_insert(app)
         effective = _effective(app.starts[-1])
@@ -1008,7 +1041,8 @@ def test_a_recording_without_a_session_gets_no_older_one():
                 assert app.audio_recorder.is_recording, (engine, start.__name__)
                 _stop(app, 'stop_recording_clipboard')
                 got = app.starts[-1]['transcriber_override']
-                assert got in (None, engine), (engine, start.__name__, got)
+                assert got is (app._fallback_async if engine.is_live else engine), \
+                    (engine, start.__name__, got)
 
 
 def test_pause_ends_the_live_session_exactly_once():
@@ -1115,11 +1149,12 @@ def test_log_lines_name_the_effective_combos():
 # Static drift guards
 # ======================================================================
 
-def test_callback_table_covers_exactly_the_default_actions():
+def test_callback_table_covers_the_default_actions():
     # _register_hotkeys looks its callbacks up by action name, off Windows never.
     # Each entry is held to its handler as well: they all follow on_<action>, and
     # a pasted line that kept another action's handler (cancel, say) would
-    # register without a word.
+    # register without a word. The engine hotkeys are added to the table by a loop, which
+    # test_hotkey_shortfall_wiring.py runs.
     tree = ast.parse((Path(__file__).resolve().parent / "thoughtborne.py")
                      .read_text(encoding="utf-8"))
     tables = [node.value for func in ast.walk(tree)
@@ -1131,8 +1166,8 @@ def test_callback_table_covers_exactly_the_default_actions():
         "the callbacks table of _register_hotkeys is not where this guard looks"
     table = [(ast.literal_eval(k), ast.unparse(v))
              for k, v in zip(tables[0].keys, tables[0].values)]
-    assert sorted(table) == sorted((a, f"self.on_{a}") for a in config.DEFAULT_HOTKEYS), \
-        sorted(set(table) ^ {(a, f"self.on_{a}") for a in config.DEFAULT_HOTKEYS})
+    want = [(a, f"self.on_{a}") for a in config.DEFAULT_HOTKEYS if a not in config.ENGINE_ACTIONS]
+    assert sorted(table) == sorted(want), sorted(set(table) ^ set(want))
 
 
 def test_no_literal_wait_lists_left_in_the_app():
@@ -1152,6 +1187,7 @@ CASES = [
     test_retry_task_waits_on_the_effective_combo,
     test_ptt_branch_waits_on_the_configured_trigger,
     test_deliver_matrix_of_the_four_stop_flows,
+    test_the_engine_selected_at_the_stop_transcribes,
     test_no_insert_flow_never_inserts_later,
     test_insert_later_branch_delivers_its_mode_flags,
     test_a_press_that_inserts_nothing_says_why,
@@ -1175,7 +1211,7 @@ CASES = [
     test_paused_live_recording_goes_to_the_file_transcriber,
     test_unavailable_file_transcriber_does_not_cost_the_stop,
     test_log_lines_name_the_effective_combos,
-    test_callback_table_covers_exactly_the_default_actions,
+    test_callback_table_covers_the_default_actions,
     test_no_literal_wait_lists_left_in_the_app,
 ]
 

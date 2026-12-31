@@ -48,6 +48,8 @@ What each rendered block is checked for:
  12. the paused recording strip (#350): the running one with exactly its header
      line changed, bold yellow, under every scheme -- so it still names the key
      that resumes.
+ 13. the engine list (#355): each engine's own hotkey in front of its name or, without
+     a shared lead or the room for one, in full behind it.
 """
 import ast
 import functools
@@ -62,7 +64,7 @@ import hotkey_parse as hp   # the canonical modifier order + key set the ladder 
 import release_check        # the real address the update notice has to carry
 import settings_io          # PRESET_FKEYS as an override fixture; stdlib-only
 from config import (API_DISPLAY, API_KEY_ENV, AVAILABLE_APIS, DEFAULT_API,
-                    DEFAULT_HOTKEYS, LOG_FILE, engine_has_key)
+                    DEFAULT_HOTKEYS, ENGINE_ACTIONS, LOG_FILE, engine_has_key)
 from hotkey_parse import canonical_combo, common_prefix, format_combo
 
 SHOW = "--show" in sys.argv
@@ -147,30 +149,32 @@ def twin(name, fn, **kw):
 
 
 # ---- fixtures from the real config -------------------------------------------
-def lineup_for(current):
+def lineup_for(current, scheme=DEFAULT_HOTKEYS):
     """All engines keyed -- the normal, fully-configured masthead: the `current`
-    row is bold, the rest plain, none greyed. #200 replaced the 4th field
-    (is_default) with has_key; a fully-keyed lineup is the regression baseline."""
-    return [(API_DISPLAY[a]["label"], API_DISPLAY[a]["descriptor"],
-             a == current, True) for a in AVAILABLE_APIS]
+    row is bold, the rest plain, none greyed. The app's _lineup_data(), rebuilt; the
+    fifth field is the engine's own hotkey out of `scheme` (#355)."""
+    return lineup_keyed(current, set(API_KEY_ENV.values()), scheme)
 
 
-def lineup_keyed(current, present):
+def lineup_keyed(current, present, scheme=DEFAULT_HOTKEYS):
     """A lineup with only `present` (a set of env-var names) configured, so a row
     whose key is absent carries has_key=False and renders dim (#200). Pass
     current=None for the fully-keyless shop-window (no bold row, every row grey)."""
     return [(API_DISPLAY[a]["label"], API_DISPLAY[a]["descriptor"],
-             a == current, API_KEY_ENV[a] in present) for a in AVAILABLE_APIS]
+             a == current, API_KEY_ENV[a] in present, combo_for(scheme, name))
+            for name, a in ENGINE_ACTIONS.items()]
 
 
 def pairs_for(scheme, names=None):
     """The app's _pairs(), rebuilt from the same functions -- the order comes
     from the scheme dict's own iteration, so no copy of it lives here (D-019).
+    Without `names`, what the KEYS grid gets: every action but the engine hotkeys,
+    which the engine list shows (D-038).
     Built on the pristine DEFAULT_HOTKEYS rather than the effective HOTKEYS: the
     anchor assertions below assume the shipped scheme, and a checkout with its
     own personal_settings.json override must not break the ladder."""
     return [(n, combo_for(scheme, n))
-            for n in scheme if names is None or n in names]
+            for n in scheme if (n not in ENGINE_ACTIONS if names is None else n in names)]
 
 
 def combo_for(scheme, name):
@@ -189,7 +193,7 @@ def pairs_lost(pairs, lost):
 
 
 PAIRS = pairs_for(DEFAULT_HOTKEYS)
-_prefix = common_prefix(DEFAULT_HOTKEYS.values())
+_prefix = common_prefix(DEFAULT_HOTKEYS[n] for n, _ in PAIRS)
 KEY_PREFIX = format_combo(_prefix) if _prefix else None
 # Which actions a box shows -- sets, deliberately: pairs_for supplies the order.
 REC_ACTIONS = {"stop_recording_clipboard", "stop_recording_send",
@@ -514,23 +518,24 @@ def check_ctrl_alt_counts():
     the keys it anchors, plus the full combo wherever prose names a key (D-019) --
     so a panel that both explains and offers keys names the modifier more than
     once, and each fixture is pinned at exactly what it should read. The masthead
-    is the orientation surface and spells it out: READY line, MODEL header, KEYS
-    lead, plus the keyless guidance line."""
+    is the orientation surface and spells it out: READY line, MODEL header (the lead
+    of the engine hotkeys and the full stepping key, #355), KEYS lead, plus the keyless
+    guidance line."""
     model, lu = "Soniox Live", lineup_for(DEFAULT_API)
     cases = [
-        ("masthead", _masthead(True), 3),
-        ("ready", _masthead(True, logo=False, wordmark=False), 3),
+        ("masthead", _masthead(True), 4),
+        ("ready", _masthead(True, logo=False, wordmark=False), 4),
         ("masthead/keyless", _masthead_with(lineup_keyed(None, set()),
-                                            guidance=GUIDANCE), 4),
+                                            guidance=GUIDANCE), 5),
         # #340: the verdict replaces the READY line, which was the masthead's
         # fourth-from-top naming of the lead -- MODEL header and KEYS lead remain,
         # and the placeholder in the grid names nothing.
         ("masthead/shortfall", _masthead_with(
             lineup_for(DEFAULT_API), keys=pairs_lost(PAIRS, LOST_ONE),
-            keys_inactive=True), 2),
+            keys_inactive=True), 3),
         ("masthead/keyless+shortfall", _masthead_with(
             lineup_keyed(None, set()), keys=pairs_lost(PAIRS, LOST_ONE),
-            guidance=GUIDANCE, keys_inactive=True), 3),
+            guidance=GUIDANCE, keys_inactive=True), 4),
         ("rec", u.render_rec_strip(REC_STOPS, ansi=True), 1),
         ("rec/paused", u.render_rec_strip(REC_STOPS, paused=True, ansi=True), 1),
         ("ok", u.render_ok_strip(12, 184, False, model, FOOTER,
@@ -566,8 +571,8 @@ def check_ctrl_alt_counts():
             ansi=True), 1),
         ("hotkeys_failed", u.render_hotkeys_failed(ansi=True), 0),
         ("switch_failed", u.render_switch_failed(
-            model, lu, SWITCH, SETTINGS, missing=["SONIOX_API_KEY"], ansi=True), 2),
-        ("switched", u.render_switched_panel(model, lu, SWITCH, ansi=True), 1),
+            model, lu, SWITCH, SETTINGS, missing=["SONIOX_API_KEY"], ansi=True), 3),
+        ("switched", u.render_switched_panel(model, lu, SWITCH, ansi=True), 2),
         ("recovered", u.render_recovered_panel(
             "2026-07-11 03:14", 42, False, True, PATHS[3] + r"\history\audio", RETRY,
             ansi=True), 1),
@@ -1741,7 +1746,8 @@ _STRESS_PAIRS = {"keys": None, "stops": REC_ACTIONS, "lost": LOST_TWO}
 _STRESS_SWEEP = {"reason": (None, *u._REASON_LINES), "inconclusive": (False, True),
                  "hotkeys_ok": (False, True), "clean_exit": (False, True),
                  "sent": (False, True), "mode": (None, "typing"),
-                 "paused": (False, True),
+                 "paused": (False, True), "already": (False, True),
+                 "wanted": (None, "Wanted Engine"),
                  # Both noapi shapes. The non-empty rung is the one a started app
                  # can still reach since #200 (an all-keys-missing start returns to
                  # the shop window), and the only one with a line for the zone.
@@ -1818,6 +1824,7 @@ _STRESS_VISIBLE = {
     ("render_noapi_panel", "missing"), ("render_noapi_panel", "other_failures"),
     ("render_switch_failed", "missing"), ("render_switch_failed", "lineup"),
     ("render_switched_panel", "lineup"), ("render_selftest_failed", "action_lines"),
+    ("render_switch_failed", "wanted"),
     ("render_update_notice", "latest"), ("render_update_notice", "installed"),
     ("render_update_notice", "url"),
 }
@@ -1890,6 +1897,8 @@ def _stress_kwargs(fn, scheme):
             base[pname] = footer_for(scheme, retry=name in _RETRY_FOOTER)
         elif pname in _STRESS_PAIRS:
             base[pname] = pairs_for(scheme, _STRESS_PAIRS[pname])
+        elif pname == "lineup":
+            base[pname] = lineup_for(DEFAULT_API, scheme)
         elif pname == "guidance":            # keyless masthead: with and without
             sweep[pname] = (None, _stress_guidance(scheme))
         elif pname in _STRESS_SWEEP:
@@ -1962,6 +1971,8 @@ def _stress_visibility(tag, rname, kw, lines):
                 and (kw["reason"] != "auth" or kw["inconclusive"]):
             continue      # the panel names this key for a rejected key only
         tokens = _visible_tokens(value)
+        if pname == "lineup":       # what its two forms share: the names and the keys
+            tokens = [t for label, *_, combo in value for t in (label, combo.rpartition("+")[2])]
         if not tokens:
             continue      # nothing to ask of the screen -- the stale guard has it
         _VISIBLE_CHECKED.add((rname, pname))
@@ -2011,6 +2022,7 @@ _STRESS_BRANCHING = {
     ("render_recovered_panel", "clean_exit"),
     ("render_recovered_panel", "hotkeys_ok"),
     ("render_rec_strip", "paused"),
+    ("render_switched_panel", "already"),
 }
 
 
@@ -2117,24 +2129,24 @@ def check_keyless_lineup():
     # is current and must never be dim.
     present = {"GROQ_API_KEY"}
     lu = lineup_keyed("groq-large", present)
-    rows = u._lineup_lines(lu, True)
+    rows = u._model_zone(lu, SWITCH, True)[1:]
     if len(rows) != len(AVAILABLE_APIS):
-        _record(f"_lineup_lines: emitted {len(rows)} rows, "
+        _record(f"_model_zone: emitted {len(rows)} rows, "
                 f"expected {len(AVAILABLE_APIS)}")
     else:
         for a, row in zip(AVAILABLE_APIS, rows):
             has_key = API_KEY_ENV[a] in present
             dim = _line_has_dim(row)
             if has_key and dim:
-                _record(f"_lineup_lines: keyed row {a} is dim")
+                _record(f"_model_zone: keyed row {a} is dim")
             if not has_key and not dim:
-                _record(f"_lineup_lines: keyless row {a} is not dim")
+                _record(f"_model_zone: keyless row {a} is not dim")
             if a == "groq-large" and dim:
-                _record(f"_lineup_lines: current row {a} must never be dim")
+                _record(f"_model_zone: current row {a} must never be dim")
 
     # Fully-keyless masthead: every lineup row greyed + a YELLOW guidance line.
     lu = lineup_keyed(None, set())
-    for a, row in zip(AVAILABLE_APIS, u._lineup_lines(lu, True)):
+    for a, row in zip(AVAILABLE_APIS, u._model_zone(lu, SWITCH, True)[1:]):
         if not _line_has_dim(row):
             _record(f"keyless masthead: row {a} not greyed on a fully-keyless start")
     ma = _masthead_with(lu, guidance=GUIDANCE)
@@ -2151,6 +2163,74 @@ def check_keyless_lineup():
     keyed = _masthead_with(lineup_for(DEFAULT_API))
     if any("enter an API key in Settings" in strip(ln) for ln in keyed):
         _record("keyed masthead: guidance line shown without a keyless start")
+
+
+def check_engine_keys():
+    """#355, D-038: the engine list is where the engine hotkeys are learned. Bare in front
+    of the names under a shared lead, with the descriptors; in full behind the names,
+    without them, when there is no lead or a row would not fit. A key another program
+    holds shows the placeholder, and the key of an engine without an API key is greyed
+    with its row."""
+    names = list(ENGINE_ACTIONS)
+
+    def zone(scheme, lineup=None, pinned=None, ansi=True):
+        lines = u._model_zone(lineup or lineup_for("soniox", scheme), SWITCH, ansi, pinned)
+        check_block("engine_keys", lines, ansi=ansi)
+        return [strip(ln) for ln in lines]
+
+    shipped = dict(DEFAULT_HOTKEYS)
+    for pinned in API_DISPLAY.values():         # the tag must not cost the bare form
+        head, *rows = zone(shipped, pinned=pinned["label"])
+        if "MODEL  Ctrl+Alt+Shift +   next: " + SWITCH not in head:
+            _record(f"engine keys: the header lacks the shared lead: {head!r}")
+        for digit, api, row in zip("12345", AVAILABLE_APIS, rows):
+            want = f"{digit} {'>' if api == 'soniox' else ' '} {API_DISPLAY[api]['label']}"
+            if not row[2:].startswith(want) or API_DISPLAY[api]["descriptor"] not in row:
+                _record(f"engine keys, {pinned['label']} pinned: {row!r} lacks {want!r} "
+                        "or its descriptor")
+
+    f_keys = {n: f"ctrl+shift+f{i}" for i, n in enumerate(names, 5)}
+    head, *rows = zone(dict(shipped, **f_keys), pinned=API_DISPLAY["groq"]["label"])
+    if "Ctrl+Shift +" not in head or not rows[4].startswith("║F9   Groq"):
+        _record(f"engine keys: two-cell keys must still fit: {head!r} {rows[4]!r}")
+
+    full = {"one rebound": dict(shipped, select_engine_groq="f7"),
+            "no modifiers": dict(shipped, **{n: f"f{i}" for i, n in enumerate(names, 5)}),
+            "too wide": dict(shipped, **{n: f"ctrl+shift+{k}" for n, k in zip(
+                names, ("pageup", "pagedown", "home", "end", "insert"))}),
+            "widest": dict(shipped, **{n: f"ctrl+alt+shift+win+num{i}" for i, n in
+                                       enumerate(names[:4])},
+                           select_engine_groq="numdecimal")}
+    for what, scheme in full.items():
+        for ansi in (True, False):
+            head, *rows = zone(scheme, pinned=API_DISPLAY["groq"]["label"], ansi=ansi)
+            if "MODEL   next: " not in head:
+                _record(f"engine keys, {what}: a lead over full combos: {head!r}")
+            for name, row in zip(names, rows):
+                if f"   {combo_for(scheme, name)} " not in row or " - " in row:
+                    _record(f"engine keys, {what}: {row!r} does not show "
+                            f"{combo_for(scheme, name)} in full")
+
+    lost = [(*row[:4], u.LOST_KEY_GLYPH) if i == 1 else row
+            for i, row in enumerate(lineup_for("soniox"))]
+    head, *rows = zone(shipped, lost)
+    if "Ctrl+Alt+Shift +" not in head or not rows[1].startswith(f"║ {u.LOST_KEY_GLYPH}   Soniox Live"):
+        _record(f"engine keys: a lost key is not marked in place: {rows[1]!r}")
+
+    grey = u._model_zone(lineup_keyed("groq", {"GROQ_API_KEY"}), SWITCH, True)[1]
+    if "\x1b[1m" in grey or f"\x1b[{u.DIM}m1\x1b" not in grey:
+        _record(f"engine keys: the key of an unusable engine is not greyed: {grey!r}")
+
+    texts = {what: strip("\n".join(u.render_switch_failed(
+        "Soniox v6", lineup_for("soniox"), SWITCH, SETTINGS, missing, wanted="Soniox Live v6",
+        ansi=True))) for what, missing in (("key", ["SONIOX_API_KEY"]), ("other", []))}
+    for what, wanted in (("key", "missing: SONIOX_API_KEY"), ("key", f"Settings ({SETTINGS})"),
+                         ("other", "see thoughtborne.log"), ("key", "Soniox Live v6 is not available"),
+                         ("other", "staying on Soniox v6")):
+        if wanted not in texts[what]:
+            _record(f"engine keys: the FAILED panel ({what}) does not say {wanted!r}")
+    if "Settings" in texts["other"]:
+        _record("engine keys: the FAILED panel asks for a key that is not missing")
 
 
 def _masthead_with(lineup, *, guidance=None, pinned_default=None,
@@ -2321,6 +2401,13 @@ def main():
                  missing=["SONIOX_API_KEY", "GROQ_API_KEY"]))
         run("switch_failed", u.render_switch_failed,   # empty branch (non-key skips)
             dict(current_label=model, lineup=lineup, switch_key=SWITCH, settings_key=SETTINGS, missing=[]))
+        # #355: an engine's own hotkey -- it was active already, or cannot be selected
+        run("switched", u.render_switched_panel,
+            dict(new_label=model, lineup=lineup, switch_key=SWITCH, already=True))
+        for missing in (["ELEVENLABS_API_KEY"], []):
+            run("switch_failed", u.render_switch_failed,
+                dict(current_label=model, lineup=lineup, switch_key=SWITCH,
+                     settings_key=SETTINGS, missing=missing, wanted=model))
         run("device_loss", u.render_device_loss,
             dict(duration=12.0, model_label=model, footer=FFOOTER))
         run("mic_failed", u.render_mic_failed,   # #179: audio stream would not open
@@ -2519,6 +2606,7 @@ def main():
 
     # ---- #200 key-aware lineup + keyless shop-window -------------------------
     check_keyless_lineup()
+    check_engine_keys()
     check_engine_has_key()
 
     # ---- #219 dim (default) tag on the fixed-pin engine ----------------------

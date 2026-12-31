@@ -30,7 +30,9 @@ outside a recording it inserts the text of the last one or nothing, never an old
 (#353); Soniox Live receives exactly what is recorded and its text is whole, or the text
 comes from the saved file, while no hotkey waits for the network (#251); the audio
 survives an exit, a kill, a failed save or recovery and a lost microphone; and a silent
-or lost microphone sets off the alarm, once per recording (#119). The rescue
+or lost microphone sets off the alarm, once per recording (#119). The engine selected
+when a recording stops transcribes all of it, whichever engine was selected while it ran,
+and a selection that fails is heard and changes nothing (#355, D-038). The rescue
 cases carry the most weight, because a broken rescue shows in daily use only once a
 dictation is gone. The live cases come next: hardly anyone here dictates that way, so
 daily use would not show a mistake there.
@@ -52,8 +54,8 @@ When you change this path:
   - "until #N" marks what the issue #N makes superfluous: delete it there.
 
 Not covered: the start of the program (`run()`: registering hotkeys, arming what an
-earlier run left behind), push-to-talk beyond the start of a recording, the pause without
-Soniox Live, the console's wording, the real `websockets` library, and a dictation on top
+earlier run left behind), the push-to-talk gesture itself, the pause without Soniox Live
+apart from an engine selected in it, the console's wording, the real `websockets` library, and a dictation on top
 of three that are still being transcribed.
 """
 import ctypes
@@ -388,9 +390,11 @@ class LiveService:
 class Desk:
     """The running app and its edges, at which a case speaks, presses keys and looks."""
 
-    def __init__(self, live_engine=False):
+    def __init__(self, live_engine=False, no_key=()):
         self.mic, self.window = Microphone(), Window()
-        self.file, self.live = FileService(), LiveService()
+        self.file, self.groq, self.live = FileService(), FileService(), LiveService()
+        self.no_key = set(no_key)                       # .env keys that are missing
+        self.built = []                                 # engines built, by their ids
         os.chdir(DISK)                                  # the app's temp files go there
         pyaudio.PyAudio = lambda: self.mic
         keyboard.send, keyboard.write = self.window.press, self.window.write
@@ -398,14 +402,23 @@ class Desk:
         for name in ("websockets", "websockets.sync", "websockets.sync.client"):
             sys.modules[name] = types.ModuleType(name)
         sys.modules["websockets.sync.client"].connect = self.live.connect
-        tb.create_transcriber = lambda api: (
-            tr.SonioxLiveTranscriber() if live_engine else self.file)
+        tb.create_transcriber = self.build
+        tb.DEFAULT_API, tb.DEFAULT_API_IS_EXPLICIT = (
+            "soniox-live" if live_engine else "elevenlabs"), True
         tb.SonioxAsyncTranscriber = lambda: self.file   # what Soniox Live falls back to
 
         self.app = tb.ThoughtborneApp()
         self.app.recording_thread = threading.Thread(
             target=self.app.recording_loop_thread, daemon=True)
         self.app.recording_thread.start()
+
+    def build(self, api):
+        key = config.API_KEY_ENV[api]
+        if key in self.no_key:
+            raise tr.MissingAPIKeyError(key, api)
+        self.built.append(api)
+        return (tr.SonioxLiveTranscriber() if api == "soniox-live"
+                else self.groq if "groq" in api else self.file)
 
     def until(self, condition, otherwise):
         """Wait for a state; `otherwise` says what the user has if it never comes."""
@@ -426,10 +439,37 @@ class Desk:
         self.until(lambda: not pressed.is_alive(), f"{key.__name__} waits for the network, "
                                                    "and no other hotkey works meanwhile")
 
+    def select(self, api):
+        def engine_key():
+            self.app.select_engine(api)
+        self.press(engine_key)
+
     def push_to_talk(self):
         """Start a recording as the gesture does: on the recording loop."""
-        gesture = [self.app._ptt_start_recording]
-        self.app._ptt_tick = lambda: gesture.pop()() if gesture else None
+        self.on_the_loop(self.app._ptt_start_recording)
+
+    def on_the_loop(self, step):
+        """Run `step` there once; the Event returned is set when it is done."""
+        gesture, done = [step], threading.Event()
+
+        def tick():
+            if gesture:
+                gesture.pop()()
+                done.set()
+
+        self.app._ptt_tick = tick
+        return done
+
+    def release_push_to_talk(self):
+        """No key clicks here, so four chunks of silence stand in for the click. The loop
+        looks at the gesture between two chunks: the last one makes it look."""
+        quiet = bytes(2 * ah.CHUNK)
+        self.mic.said.extend([quiet] * 3)
+        self.mic.taken = False
+        self.until(lambda: self.mic.taken, "the recording loop does not read the microphone")
+        stopped = self.on_the_loop(self.app._ptt_stop_and_insert)
+        self.mic.said.append(quiet)
+        self.until(stopped.is_set, "the released key does not stop the recording")
 
     def record(self, text, click=True):
         self.app.on_start_recording()
@@ -926,6 +966,252 @@ def case_live_exit_on_a_stuck_line():
     desk.until(lambda: not desk.live.left_open(), "the live session outlives the exit")
     same(offered_for_retry(), ["before the jam up to this word and out"],
          "what the next start offers for a retry")
+
+
+def select_while_recording(picks, heard_by):
+    """Dictate once per way to stop, on the engine picks[0], and press the keys of the other
+    picks while the recording runs. `heard_by` names who has to transcribe all of it."""
+    desk = Desk(live_engine=True)
+    app = desk.app
+    app._ptt_insert = "clipboard"
+    texts = []
+    for end, stop, arrives in (
+            # first, because inserted_again() needs the send key, which rests after a stop
+            ("first words", app.on_stop_recording_no_insert, lambda t: []),
+            ("second words", app.on_stop_recording_send, lambda t: [("pasted", t), "Enter"]),
+            ("third words", app.on_stop_recording_keyboard, lambda t: [("typed", t)]),
+            ("fourth words", app.on_stop_recording_clipboard, lambda t: [("pasted", t)]),
+            ("the last words", desk.release_push_to_talk, lambda t: [("pasted", t)])):
+        desk.select(picks[0])
+        before = len(desk.window.got)
+        if stop == desk.release_push_to_talk:
+            desk.push_to_talk()
+            desk.until(lambda: app.audio_recorder.is_recording, "push-to-talk does nothing")
+        else:
+            app.on_start_recording()
+        desk.say("before the key ", click=False)
+        for api in picks[1:]:
+            desk.select(api)
+        clicks = stop != desk.release_push_to_talk
+        desk.say(end, clicks)
+        desk.press(stop)
+        desk.settle()
+        text = "before the key " + end
+        texts.append(text)
+        whole = text + ("#" if heard_by == "live" and clicks else "")
+        same(desk.window.got[before:], arrives(whole), f"what arrived after {stop.__name__}")
+        if stop == app.on_stop_recording_no_insert:
+            same(desk.inserted_again(), [("pasted", whole), "Enter"], "inserted later")
+    same({"file": desk.file.transcribed, "groq": desk.groq.transcribed},
+         {"file": [], "groq": [], **({} if heard_by == "live" else {heard_by: texts})},
+         "who transcribed what")
+    same(len(desk.live.sessions), len(texts) if picks[0] == "soniox-live" else 0,
+         "live sessions")
+    same("came back empty" in LOG.read_text(encoding="utf-8"), False,
+         "the console calls a chosen file run a failed live session")
+    same([heard_in(p) for p in desk.files("voice_*.mp3")], texts, "the archived audio")
+    same([p.name for kind in ("*.partial", "*.needsretry") for p in desk.files(kind)], [],
+         "files left behind by dictations that are over")
+
+
+def case_engine_key_from_live_to_a_file_engine_while_recording():
+    select_while_recording(["soniox-live", "groq"], heard_by="groq")
+
+
+def case_engine_key_from_a_file_engine_to_live_while_recording():
+    select_while_recording(["groq", "soniox-live"], heard_by="file")    # Soniox's file engine
+
+
+def case_engine_key_from_one_file_engine_to_another_while_recording():
+    select_while_recording(["elevenlabs", "groq"], heard_by="groq")
+
+
+def case_engine_key_away_from_live_and_back_while_recording():
+    select_while_recording(["soniox-live", "groq", "soniox-live"], heard_by="live")
+
+
+def case_engine_key_of_the_active_live_engine_while_recording():
+    select_while_recording(["soniox-live", "soniox-live"], heard_by="live")
+
+
+def case_the_next_engine_key_counts_for_the_running_recording_too():
+    desk = Desk(live_engine=True)
+    desk.record("live words")
+    desk.app.on_switch_api()
+    desk.app.on_stop_recording_clipboard()
+    desk.settle()
+    same(desk.window.got, [("pasted", "live words")], "what arrived in the window")
+    same(TONES, [], "tones for a switch that worked")
+
+
+def engine_key_in_live_trouble(connecting):
+    desk = live_trouble(connecting)
+    desk.select("groq")
+    desk.press(desk.app.on_stop_recording_clipboard)
+    if connecting:
+        desk.live.held.set()
+    desk.settle()
+    text = ("" if connecting else "before the jam ") + "up to this word"
+    # said without a click, so the cut takes the end of the last word
+    same([len(desk.window.got), text.startswith(desk.window.got[0][1])], [1, True],
+         f"one text, from the file; arrived: {desk.window.got}")
+    same((len(desk.groq.transcribed), desk.file.transcribed), (1, []), "transcribed by")
+
+
+def case_engine_key_while_live_is_connecting():
+    engine_key_in_live_trouble(connecting=True)
+
+
+def case_engine_key_on_a_stuck_live_line():
+    engine_key_in_live_trouble(connecting=False)
+
+
+def case_engine_key_without_a_key_while_recording():
+    """The console alone would not do: whoever dictates into another window must hear it."""
+    for first, wanted, missing, arrives in (
+            ("soniox-live", "groq", "GROQ_API_KEY", "before the key and after it#"),
+            ("elevenlabs", "soniox-live", "SONIOX_API_KEY", "before the key and after it")):
+        TONES.clear()
+        desk = Desk(live_engine=first == "soniox-live", no_key=[missing])
+        desk.record("before the key ", click=False)
+        desk.select(wanted)
+        same(desk.app.current_api, first, "the engine after the key press")
+        desk.until(lambda: TONES, "the engine was not selected, and no tone says so")
+        desk.say("and after it")
+        desk.app.on_stop_recording_clipboard()
+        desk.settle()
+        same(desk.window.got, [("pasted", arrives)], "what arrived in the window")
+        same((len(TONES), desk.groq.transcribed), (1, []), "tones, and texts from Groq")
+
+
+def case_engine_key_while_a_dictation_is_transcribed():
+    desk = Desk()
+    desk.select("groq")
+    answer = desk.groq.held["first words"] = threading.Event()
+    desk.dictate("first words", desk.app.on_stop_recording_clipboard)
+    desk.select("elevenlabs")
+    desk.dictate("next words", desk.app.on_stop_recording_clipboard)
+    answer.set()
+    desk.settle()
+    same(desk.window.got, [("pasted", "first words"), ("pasted", "next words")],
+         "what arrived in the window")
+    same((desk.groq.transcribed, desk.file.transcribed), (["first words"], ["next words"]),
+         "who transcribed what")
+
+
+def case_engine_key_in_a_pause():
+    desk = Desk(live_engine=True)
+    for wanted in ("groq", "soniox-live"):
+        desk.record("before the key ", click=False)
+        desk.press(desk.app.on_pause_recording)
+        desk.select(wanted)
+        desk.press(desk.app.on_pause_recording)
+        desk.say("and after it")
+        desk.app.on_stop_recording_clipboard()
+        desk.settle()
+    same(desk.window.got, [("pasted", "before the key and after it")] * 2, "what arrived")
+    same((len(desk.groq.transcribed), len(desk.file.transcribed), len(desk.live.sessions)),
+         (1, 1, 1), "texts from Groq and from Soniox's file engine, and live sessions")
+
+
+def case_cancel_after_an_engine_key():
+    desk = Desk(live_engine=True)
+    desk.record("never mind")
+    desk.select("groq")
+    desk.press(desk.app.on_cancel_recording)
+    desk.settle()
+    desk.dictate("next words", desk.app.on_stop_recording_clipboard)
+    desk.settle()
+    same(desk.window.got, [("pasted", "next words")], "what arrived in the window")
+    same(desk.groq.transcribed, ["next words"], "transcribed by the selected engine")
+
+
+def case_exit_after_an_engine_key_while_recording():
+    desk = Desk(live_engine=True)
+    desk.record("almost gone")
+    desk.select("groq")
+    desk.press(desk.app.on_exit_program)
+    desk.until(lambda: not desk.live.left_open(), "the live session outlives the exit")
+    same(desk.window.got, [], "an exit inserts nothing")
+    same([p.name for p in desk.files("*.partial")], [], "crash files left behind")
+    same(offered_for_retry(), ["almost gone"], "what the next start offers for a retry")
+
+
+def case_a_lost_microphone_after_an_engine_key():
+    desk = Desk(live_engine=True)
+    desk.record("up to this word", click=False)
+    desk.select("groq")
+    desk.mic.unplug(comes_back=False)
+    check_recording_so_far(desk, "up to this word")
+    same(desk.groq.transcribed, ["up to this word"], "transcribed by the selected engine")
+
+
+def case_an_engine_selected_while_recording_that_then_fails():
+    """The live text is given up for the selected engine's, so its failure must cost nothing."""
+    desk = Desk(live_engine=True)
+    desk.groq.down = True
+    desk.record("lost words")
+    desk.select("groq")
+    desk.app.on_stop_recording_clipboard()
+    desk.settle()
+    same(desk.window.got, [], "what arrived in the window")
+    same(offered_for_retry(), ["lost words"], "what the next start offers for a retry")
+    desk.select("elevenlabs")
+    desk.app.on_retry_last_failed()
+    desk.settle()
+    same(desk.window.got, [("pasted", "lost words")], "what arrived after the retry")
+
+
+def case_each_engine_key_selects_its_engine():
+    desk = Desk()
+    app = desk.app
+
+    def remembered():
+        return tb.engine_memory.read_last_engine(app._state_path, config.AVAILABLE_APIS)
+
+    same(remembered(), None, "the engine remembered by a start")
+    desk.select("elevenlabs")                   # active already, but now it is a choice
+    same(remembered(), "elevenlabs", "remembered after the key of the active engine")
+    for first in config.AVAILABLE_APIS:
+        for wanted in config.AVAILABLE_APIS:
+            desk.select(first)
+            active, desk.built = app.transcriber, []
+            desk.select(wanted)
+            same((app.current_api, remembered()), (wanted, wanted), f"from {first}")
+            same(desk.built, [] if wanted == first else [wanted], f"built, from {first}")
+            same(app.transcriber is active, wanted == first or
+                 {first, wanted} in ({"groq", "groq-large"}, {"elevenlabs", "soniox"}),
+                 f"the engine object is the one from before, from {first} to {wanted}")
+    same(TONES, [], "tones for selections that worked")
+
+    desk.select("elevenlabs")
+    desk.no_key.add("SONIOX_API_KEY")
+    panel = tb.console_ui.render_switch_failed = mock.Mock(
+        wraps=tb.console_ui.render_switch_failed)
+    for count, wanted in enumerate(("soniox", "soniox-live"), 1):
+        desk.select(wanted)
+        desk.until(lambda: len(TONES) == count, f"{wanted} fails, and no tone says so")
+    tb.create_transcriber = mock.Mock(side_effect=ImportError("no module named groq"))
+    desk.select("groq")
+    desk.until(lambda: len(TONES) == 3, "the engine cannot be built, and no tone says so")
+    same((app.current_api, remembered(), app.transcriber is desk.file),
+         ("elevenlabs", "elevenlabs", True), "the engine after three failed selections")
+    same([(call.kwargs["wanted"], call.args[4]) for call in panel.call_args_list],
+         [(config.API_DISPLAY[api]["label"], missing) for api, missing in (
+             ("soniox", ["SONIOX_API_KEY"]), ("soniox-live", ["SONIOX_API_KEY"]),
+             ("groq", []))], "the engine and the missing key the console names")
+
+    tb.create_transcriber = desk.build
+    app.on_switch_api()
+    same((app.current_api, len(TONES)), ("groq-large", 3),
+         "Ctrl+Alt+L skips the engines without a key, and makes no sound")
+
+
+def case_without_any_key_the_engine_keys_only_say_so():
+    desk = Desk(no_key=set(config.API_KEY_ENV.values()))
+    desk.select("elevenlabs")
+    desk.until(lambda: TONES, "no engine can be selected, and no tone says so")
+    same((desk.app.current_api, desk.app.transcriber), (None, None), "the engine selected")
 
 
 def case_live_rejected_key():

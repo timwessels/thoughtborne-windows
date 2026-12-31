@@ -43,19 +43,33 @@ from config import (
 logger = logging.getLogger('Thoughtborne.AudioHandler')
 
 
-def _play_mic_alarm():
-    """Three short, soft tones (#119, D-035). PlaySound blocks until they end, so
-    play_alarm() runs this on a thread of its own."""
+def _play_tones(pitch_hz, seconds, count):
+    """`count` soft tones, each followed by as long a silence. PlaySound blocks until they
+    end, so _start_tones() runs this on a thread of its own."""
     try:
         import winsound     # Windows only
-        t = np.arange(int(0.12 * RATE)) / RATE
-        tone = (MIC_ALARM_VOLUME * np.sin(2 * np.pi * MIC_ALARM_PITCH_HZ * t)
-                * np.sin(np.pi * t / 0.12))         # soft edges
+        t = np.arange(int(seconds * RATE)) / RATE
+        tone = (MIC_ALARM_VOLUME * np.sin(2 * np.pi * pitch_hz * t)
+                * np.sin(np.pi * t / seconds))      # soft edges
         wav = io.BytesIO()
-        sf.write(wav, np.tile(np.append(tone, 0 * tone), 3), RATE, format='WAV')
+        sf.write(wav, np.tile(np.append(tone, 0 * tone), count), RATE, format='WAV')
         winsound.PlaySound(wav.getvalue(), winsound.SND_MEMORY | winsound.SND_NODEFAULT)
     except Exception as e:
-        logger.debug(f"Microphone alarm not played: {e}")
+        logger.debug(f"Tone not played: {e}")
+
+
+def _start_tones(*tones):
+    """Never raises and never waits for the sound."""
+    try:
+        threading.Thread(target=_play_tones, args=tones, name="Tones", daemon=True).start()
+    except Exception as e:
+        logger.debug(f"Tone not started: {e}")
+
+
+def play_engine_not_selected():
+    """One longer, lower tone: the engine hotkey just pressed did not select its engine
+    (#355, D-038). Unlike the microphone alarm, so that nobody stops a healthy recording."""
+    _start_tones(440, 0.45, 1)
 
 
 # ===== Crash-safety sidecar (#49) =====
@@ -1324,14 +1338,11 @@ class AudioRecorder:
             logger.debug(f"Check for sound failed: {e}")
 
     def play_alarm(self):
-        """The microphone alarm, at most once per recording (#119). Never raises and
-        never waits for the sound."""
+        """The microphone alarm, three short, soft tones, at most once per recording
+        (#119, D-035). Never raises and never waits for the sound."""
         if MIC_ALARM_ENABLED and not self._alarm_played:
             self._alarm_played = True
-            try:
-                threading.Thread(target=_play_mic_alarm, name="MicAlarm", daemon=True).start()
-            except Exception as e:
-                logger.debug(f"Microphone alarm not started: {e}")
+            _start_tones(MIC_ALARM_PITCH_HZ, 0.12, 3)
 
     def _begin_stall_abort(self) -> bool:
         """Stall watchdog fired (#128 Layer 1b): no full CHUNK became available

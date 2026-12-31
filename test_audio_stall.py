@@ -38,7 +38,8 @@ The microphone alarm (#119, D-035) runs with its real thread against a fake
 `winsound`, so no test plays a sound, on Windows either. Checked: what counts as
 sound and what does not, the console line with the tones switched off, a stop key
 during the last silent chunk, a failing or hanging tone, a fresh start for every
-recording, and that the check leaves the recorded chunks exactly as delivered.
+recording, and that the check leaves the recorded chunks exactly as delivered. The
+tone of a failed engine hotkey (#355, D-038) shares that code and must sound different.
 
 One more case beside the guards, because this driver already builds a real
 AudioRecorder off-Windows: save_recording encodes the MP3 once, into the temp
@@ -544,7 +545,7 @@ def alarms(peaks, pause=(), stop_at=None, play=lambda sound, flags: None):
             if len(messages) > len(lines):
                 lines.append(i)
     for t in threading.enumerate():
-        if t.name == "MicAlarm":
+        if t.name == "Tones":
             assert t.daemon, "a hanging tone would hold up the exit"
             t.join(0.2)                     # a hanging one stays behind
     kept = [c for i, c in enumerate(chunks) if i not in pause]
@@ -578,6 +579,55 @@ def test_the_alarm_is_three_soft_tones_and_no_windows_sound():
     loud = level > 0.1 * level.max()
     assert loud[0] + (loud[1:] & ~loud[:-1]).sum() == 3, "not three separate tones"
     assert len(samples) / rate < 1.0, "the tones must stay short"
+
+
+def test_the_tone_of_a_failed_engine_key_is_a_different_one():
+    """One tone, longer and lower than the alarm's three (#355, D-038), and no switch: with
+    the microphone alarm off it still sounds. Neither a failure nor a hang reaches the
+    caller, which is the hotkey thread."""
+    _, [(alarm, _)] = alarms(FILLER)
+    sounds, gate = [], threading.Event()
+    _GATES.append(gate)
+
+    def hangs(sound, flags):
+        sounds.append(sound)
+        gate.wait(5)
+
+    def fails(sound, flags):
+        raise RuntimeError("Failed to play sound")
+
+    audio_handler.MIC_ALARM_ENABLED = False
+    try:
+        for play in (fails, hangs):
+            _fake_winsound.PlaySound = play
+            start = time.monotonic()
+            audio_handler.play_engine_not_selected()
+            assert time.monotonic() - start < 2, "the hotkey thread waited for the tone"
+    finally:
+        audio_handler.MIC_ALARM_ENABLED = True
+    deadline = time.monotonic() + 5
+    while not sounds and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+    def tones(sound):
+        """(how many, seconds of the first, its pitch)"""
+        samples, rate = soundfile.read(io.BytesIO(sound))
+        level = np.abs(samples).reshape(-1, rate // 100).max(axis=1)
+        loud = level > 0.1 * level.max()
+        first = loud[loud.argmax():]
+        length = len(first) if first.all() else (~first).argmax()
+        pitch = np.abs(np.fft.rfft(samples)).argmax() * rate / len(samples)
+        return loud[0] + (loud[1:] & ~loud[:-1]).sum(), length / 100, pitch
+
+    (count, length, pitch), (_, alarm_length, alarm_pitch) = tones(sounds[0]), tones(alarm)
+    assert count == 1, f"{count} tones"
+    assert length > 2 * alarm_length and pitch < 0.8 * alarm_pitch, (length, pitch)
+    real = threading.Thread
+    audio_handler.threading.Thread = lambda *a, **k: fails(None, None)
+    try:
+        audio_handler.play_engine_not_selected()
+    finally:
+        audio_handler.threading.Thread = real
 
 
 def test_a_stop_key_during_the_last_chunk_wins():
@@ -687,6 +737,7 @@ CASES = [
     test_pause_is_not_reported_as_an_audio_gap,
     test_silent_microphone_alarms_once,
     test_the_alarm_is_three_soft_tones_and_no_windows_sound,
+    test_the_tone_of_a_failed_engine_key_is_a_different_one,
     test_a_stop_key_during_the_last_chunk_wins,
     test_switched_off_there_is_no_tone_but_the_line,
     test_a_failing_or_hanging_tone_does_not_touch_the_recording,

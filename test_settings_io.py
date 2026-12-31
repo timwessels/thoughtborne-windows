@@ -1856,7 +1856,9 @@ def check_hotkey_helpers():
     # #211: PRESET_FKEYS is a SECOND hard-coded default source -- its housekeeping
     # keys are documented as identical to the shipped Ctrl+Alt scheme, and so is the
     # pause since #350, so they must not drift (nothing enforced this before).
-    for a in ("pause_recording", "open_history", "open_settings", "test_transcription", "exit_program"):
+    # The engine hotkeys are the same in both schemes as well (#355).
+    for a in ("pause_recording", "open_history", "open_settings", "test_transcription", "exit_program",
+              *config.ENGINE_ACTIONS):
         check(sio.PRESET_FKEYS[a] == config.DEFAULT_HOTKEYS[a],
               f"PRESET_FKEYS[{a}] drifted from DEFAULT_HOTKEYS")
 
@@ -2376,6 +2378,10 @@ def check_i18n():
     for action in config.DEFAULT_HOTKEYS:
         check(f"action.{action}" in sstr._EN and f"action.{action}" in sstr._DE,
               f"i18n: missing action.{action} string")
+    for action, api in config.ENGINE_ACTIONS.items():       # one name per engine everywhere
+        for table in (sstr._EN, sstr._DE):
+            check(table[f"action.{action}"] == f"Engine: {config.API_DISPLAY[api]['label']}",
+                  f"i18n: action.{action} does not name the engine as API_DISPLAY does")
 
     # t() fallback chain: direct lookup, unknown-lang -> EN, missing key -> the key
     # (btn.back as the probe: present in both tables with DIFFERENT values, so the

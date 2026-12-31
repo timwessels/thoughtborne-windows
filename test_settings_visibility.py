@@ -150,6 +150,10 @@ is where the loader's exemption is seen arriving in the UI: the value is taken, 
 capture label carries the affirmative line, the same combo on a third action is a
 collision again, and an unrelated capture afterwards leaves the label empty.
 
+`test_engine_hotkeys_shown_with_display` (#355) holds the hotkey shown below each engine
+in the startup engine list to the live hotkey state: from the settings file, after a
+capture and after a preset, uncut in both languages at the minimum window width.
+
 Beside them, `test_engine_picker_key_agnostic_with_display` holds D-028 at the window
 (#332): an unsaved edit has no effect until it is saved, and the engine picker is
 key-agnostic. Four scenes -- the fresh wizard over an empty folder, a Groq-only `.env`
@@ -2590,6 +2594,72 @@ def test_toggle_pair_capture_with_display():
             pass
 
 
+def test_engine_hotkeys_shown_with_display():
+    try:
+        import tkinter as tk
+    except Exception:
+        print("  (skipped engine-hotkey check: tkinter unavailable)")
+        return
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        print("  (skipped engine-hotkey check: no display)")
+        return
+    try:
+        import config
+        import settings_io as sio
+        import settings_theme
+        import thoughtborne_settings as ts
+        with _app_sandbox() as tmp:
+            widest = "ctrl+alt+shift+win+nummultiply"
+            (tmp / "personal_settings.json").write_text(
+                json.dumps({"hotkeys": {"select_engine_soniox_live": widest}}), encoding="utf-8")
+            ts._size_window(root)
+            app = ts.SettingsApp(root, first_run=False)
+            app.notebook.select(ts._TAB_KEYS.index("behavior.tab"))
+            root.update()
+
+            def shown(**moved):
+                want = {**config.DEFAULT_HOTKEYS, **moved}
+                for action, api in config.ENGINE_ACTIONS.items():
+                    got = app._engine_key_lbls[api]["text"]
+                    check(got == ts.format_combo(want[action]),
+                          f"below {api} the window shows {got!r}, its hotkey is {want[action]!r}")
+
+            shown(select_engine_soniox_live=widest)
+
+            # The keys work in either startup mode, so they stay readable while
+            # remember-mode greys the radios.
+            check(all(app._engine_radios[a].instate(["disabled"])
+                      and not lbl.instate(["disabled"])
+                      for a, lbl in app._engine_key_lbls.items()),
+                  "the engine hotkeys grey out together with the radios")
+
+            if settings_theme._pick_family(root) in settings_theme.FAMILY_CHAIN:
+                root.geometry("{}x{}".format(*root.wm_minsize()))
+                for lang in ("en", "de"):
+                    app.lang = lang
+                    app.render_all()       # no _on_lang: this lane must not write files
+                    root.update()
+                    for w in (*app._engine_radios.values(), *app._engine_key_lbls.values()):
+                        check(w.winfo_x() + w.winfo_reqwidth() <= w.master.winfo_width(),
+                              f"[{lang}] {w['text']!r} is cut off at the minimum window width")
+            else:
+                print("  (skipped engine-hotkey width check: none of the app's fonts is installed)")
+
+            app._arm("select_engine_groq")
+            app._on_capture_key(types.SimpleNamespace(
+                state=sio.TK_STATE_CONTROL | sio.TK_STATE_ALT, keycode=0x76), "select_engine_groq")
+            shown(select_engine_soniox_live=widest, select_engine_groq="ctrl+alt+f7")
+            app._apply_preset("fkeys")
+            shown()                        # the same five in both presets
+    finally:
+        try:
+            root.destroy()
+        except Exception:
+            pass
+
+
 def _window_state(root):
     """A built window as {tk path: (class, text, disabled, placed)} -- the snapshot
     D-028's "an unsaved edit has no effect until it is saved" is measured against.
@@ -3273,6 +3343,7 @@ def main():
     test_env_delete_with_display()
     test_capture_arm_wait_with_display()
     test_toggle_pair_capture_with_display()
+    test_engine_hotkeys_shown_with_display()
     test_engine_picker_key_agnostic_with_display()
     test_callback_error_log_with_display()
     test_main_error_log_with_display()
@@ -3302,7 +3373,7 @@ def main():
           "from the untouched save to the last key cleared, the #335 capture arm wait "
           "(no prompt before the tool's ACK, the silent give-up, no late arming), the "
           "#336 toggle-pair capture (taken, confirmed on the label, still a collision "
-          "for a third sharer), the D-028 key-agnostic "
+          "for a third sharer), the #355 engine hotkeys below the engines, the D-028 key-agnostic "
           "engine picker over four scenes (every engine selectable with no key at all, no "
           "unsaved edit moving anything but its own verdict, the keyless pin written "
           "verbatim, no engine memory written), and the #240 callback / "

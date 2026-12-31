@@ -113,7 +113,7 @@ ACTIVE_STRIP_HEADER = "THOUGHTBORNE"   # None | "THOUGHTBORNE" (optionally a gly
 # ---- key copy, keyed by action name (#274) ---------------------------------
 # console_ui imports nothing from the project: that these keys match
 # config.DEFAULT_HOTKEYS is pinned by test_console_ui, not by an import.
-KEY_LABELS = {   # the KEYS grid; exactly the action names
+KEY_LABELS = {   # the KEYS grid and the lost-keys panel; exactly the action names
     "start_recording": "start recording",
     "stop_recording_clipboard": "stop, paste",
     "stop_recording_send": "stop, paste+Enter",
@@ -122,7 +122,12 @@ KEY_LABELS = {   # the KEYS grid; exactly the action names
     "cancel_recording": "cancel recording",
     "pause_recording": "pause / resume",
     "retry_last_failed": "retry last",
-    "switch_api": "switch model",
+    "switch_api": "next model",
+    "select_engine_elevenlabs": "use ElevenLabs",     # these five only in the panel that
+    "select_engine_soniox_live": "use Soniox Live",   # names lost keys (#340); the grid
+    "select_engine_soniox": "use Soniox",             # leaves them to the engine list
+    "select_engine_groq_large": "use Groq Large",
+    "select_engine_groq": "use Groq Turbo",
     "open_history": "open history",
     "open_settings": "settings (gear)",
     "test_transcription": "self-test",
@@ -277,28 +282,46 @@ def _wrap(text, width, indent):
 # =====================================================================
 # Shared zone builders
 # =====================================================================
-def _lineup_lines(lineup, ansi, pinned_label=None):
-    """MODEL lineup rows. lineup: list of (label, descriptor, is_current,
-    has_key). The current row is bold; a row whose key env var is absent renders
-    dim (#200), so the greyed rows show at a glance which engines are usable.
-    `pinned_label` (a label, or None) tags the engine an active defaults.api pin
-    forces at startup with a dim ` (default)`."""
-    width = max((len(lbl) for lbl, *_ in lineup), default=0)
-    rows = []
-    for label, descriptor, is_current, has_key in lineup:
-        marker = ">" if is_current else " "
-        main = "  " + marker + " " + label.ljust(width) + " - " + descriptor
-        codes = (BOLD,) if is_current else () if has_key else (DIM,)
-        segs = [(main, codes)]
-        # #219: dim (default) tag on the engine an active fixed pin forces. Dim
-        # regardless of the row's own weight; the `and has_key` lets the #200
-        # keyless dim win, so a greyed (unusable) row never claims to be default.
-        # Distinct from the #200-removed built-in-default marker (this keys on an
-        # explicit pin, not the fallback DEFAULT_API).
-        if pinned_label is not None and has_key and label == pinned_label:
-            segs.append((" (default)", (DIM,)))
-        rows.append(dline(segs, ansi))
-    return rows
+def _model_zone(lineup, switch_key, ansi, pinned_label=None):
+    """The MODEL header and the engine rows below it. lineup: list of (label, descriptor,
+    is_current, has_key, display_combo). The current row is bold; a row whose key env var
+    is absent renders dim (#200), so the greyed rows show at a glance which engines are
+    usable. `pinned_label` (a label, or None) tags the engine an active defaults.api pin
+    forces at startup with a dim ` (default)`.
+
+    The engine list is where the engine hotkeys are shown (#355, D-038): bare in front of
+    the names under a shared lead, or in full behind them, without the descriptors, when
+    there is no lead or a row would not fit (D-019)."""
+    width = max((len(label) for label, *_ in lineup), default=0)
+
+    def rows(prefix):
+        keys = [_bare(combo, prefix) for *_, combo in lineup]
+        wk = max((2, *map(len, keys)))
+        for (label, descriptor, is_current, has_key, _), key in zip(lineup, keys):
+            name = f" {'>' if is_current else ' '} {label.ljust(width)}"
+            codes = (BOLD,) if is_current else () if has_key else (DIM,)
+            key_segs = _key_segs(key) if has_key else [(key, (DIM,))]
+            if prefix is not None:
+                segs = [(" " * (wk - len(key)), ()), *key_segs, (f"{name} - {descriptor}", codes)]
+            else:
+                segs = [(f" {name}   ", codes), *key_segs]
+            # #219: dim (default) tag on the engine an active fixed pin forces. Dim
+            # regardless of the row's own weight; the `and has_key` lets the #200
+            # keyless dim win, so a greyed (unusable) row never claims to be default.
+            # Distinct from the #200-removed built-in-default marker (this keys on an
+            # explicit pin, not the fallback DEFAULT_API).
+            if pinned_label is not None and has_key and label == pinned_label:
+                segs.append((" (default)", (DIM,)))
+            yield segs
+
+    prefix = _display_prefix([combo for *_, combo in lineup])
+    body = list(rows(prefix))
+    if any(sum(len(t) for t, _ in segs) > INNER for segs in body):
+        prefix = None
+        body = list(rows(prefix))
+    lead = f"  {prefix} +" if prefix is not None else ""
+    return [dzone([("MODEL", (BOLD,)), (f"{lead}   next: {switch_key}", ())], ansi),
+            *(dline(segs, ansi) for segs in body)]
 
 
 def _display_prefix(combos):
@@ -481,11 +504,12 @@ def render_masthead(lineup, keys, history_path,
                     guidance=None, with_wordmark=True, logo_lines=None,
                     pinned_default=None, version=None, keys_inactive=False,
                     *, ansi):
-    """`keys`: every (action_name, display_combo) pair in canonical order;
-    the shared lead of exactly those combos heads the KEYS zone and its grid
-    (D-019, #276). `switch_key` and `start_key` are full display combos -- the
-    form the switched panels have always taken. `version` is the finished display
-    string (#297); this module renders it verbatim and builds none of it.
+    """`keys`: every (action_name, display_combo) pair in canonical order, except the
+    engine hotkeys, which the engine list shows (D-038); the shared lead of exactly
+    those combos heads the KEYS zone and its grid (D-019, #276). `switch_key` and
+    `start_key` are full display combos -- the form the switched panels have always
+    taken. `version` is the finished display string (#297); this module renders it
+    verbatim and builds none of it.
 
     `keys_inactive` puts a yellow verdict where the READY line goes (#340): some
     combo failed to register, so the orientation surface stays -- which keys
@@ -507,8 +531,7 @@ def render_masthead(lineup, keys, history_path,
     # with_wordmark so the terse re-display stays tight.
     if with_wordmark:
         lines.append(dline("", ansi))                    # spacer before MODEL
-    lines.append(dzone([("MODEL", (BOLD,)), (f"  switch: {switch_key}", ())], ansi))
-    lines.extend(_lineup_lines(lineup, ansi, pinned_default))
+    lines.extend(_model_zone(lineup, switch_key, ansi, pinned_default))
     if guidance:
         lines.extend(_guidance_lines(guidance, ansi))
     if with_wordmark:
@@ -985,34 +1008,41 @@ def render_already_running(*, ansi):
 
 
 def render_switch_failed(current_label, lineup, switch_key, settings_key,
-                         missing=None, *, ansi):
+                         missing=None, *, wanted=None, ansi):
     """`missing`: the env-var names of the skipped entries (see switch_api). When
     present, the panel names them so the console user keeps the actionable info
-    the file-only skip lines carry (#44/#109)."""
+    the file-only skip lines carry (#44/#109). `wanted`: the label of the engine whose
+    own hotkey was pressed (#355), or None after a step through the list."""
     miss_line = [("  missing: ", ()), (", ".join(missing), (BOLD,))] if missing else None
     lines = [
         dtop(ansi),
-        _failed_top("FAILED", "no other API available", ansi),
+        _failed_top("FAILED", f"{wanted} is not available" if wanted
+                    else "no other API available", ansi),
         dline(f"    staying on {current_label}", ansi),
         dzone([("WHAT NOW", (BOLD,))], ansi),
-        dline("  " + truncate_end(
-            f"add another key in Settings ({settings_key})", INNER - 4), ansi),
     ]
+    if wanted and not missing:
+        lines.append(dline("  see thoughtborne.log for details", ansi))
+    else:
+        lines.append(dline("  " + truncate_end(
+            f"add {'the' if wanted else 'another'} key in Settings ({settings_key})",
+            INNER - 4), ansi))
     if miss_line:
         lines.append(dline(miss_line, ansi))
-    lines.append(dzone([("MODEL", (BOLD,)), (f"  switch: {switch_key}", ())], ansi))
-    lines.extend(_lineup_lines(lineup, ansi))
+    lines.extend(_model_zone(lineup, switch_key, ansi))
     lines.append(dbot(ansi))
     return lines
 
 
-def render_switched_panel(new_label, lineup, switch_key, *, ansi):
+def render_switched_panel(new_label, lineup, switch_key, *, already=False, ansi):
+    """`already`: the engine hotkey named the engine that was selected anyway (#355)."""
+    tag, text = (("ACTIVE", "already transcribing with") if already
+                 else ("SWITCHED", "now transcribing with"))
     return [
         dtop(ansi),
-        dline([("  ", ()), ("SWITCHED", (BOLD, CYAN)),
-               ("  now transcribing with: ", ()), (new_label, (BOLD,))], ansi),
-        dzone([("MODEL", (BOLD,)), (f"  switch: {switch_key}", ())], ansi),
-        *_lineup_lines(lineup, ansi),
+        dline([("  ", ()), (tag, (BOLD, CYAN)),
+               (f"  {text}: ", ()), (new_label, (BOLD,))], ansi),
+        *_model_zone(lineup, switch_key, ansi),
         dbot(ansi),
     ]
 

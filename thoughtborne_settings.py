@@ -375,7 +375,7 @@ class SettingsApp:
 
         # The engine field shows the engine the tool would actually START on
         # (#193, D-008): the `defaults.api` pin if the file carries a valid one,
-        # else the engine remembered from the last Ctrl+Alt+L switch, else the
+        # else the engine remembered from the last switch, else the
         # built-in default. Showing only the pin would name an engine the tool
         # will not open on whenever a memory exists.
         api = None
@@ -387,7 +387,7 @@ class SettingsApp:
             engine_memory.state_path(config.SCRIPT_DIR), config.AVAILABLE_APIS)
         # Two-mode engine control (#198): "fixed" means a defaults.api pin is in
         # force (the fixed-mode radio list), "remember" means start on the engine last
-        # switched to with Ctrl+Alt+L (the #193 memory, shown read-only). A valid
+        # selected with a hotkey (the #193 memory, shown read-only). A valid
         # pin's PRESENCE decides the loaded mode -- a hand-written pin is itself a
         # prior explicit "always start with X" choice (D-008: presence, not
         # difference from the built-in default).
@@ -406,7 +406,7 @@ class SettingsApp:
         # mode will start on before saving). Read-only -- nothing in the window moves
         # it, and the app writes no engine memory at all (D-028).
         self._remember_display_api = remembered or config.BUILTIN_DEFAULT_API
-        # Whether a real Ctrl+Alt+L memory backs the remember display -- picks the
+        # Whether a real memory backs the remember display -- picks the
         # "currently remembered" vs "no switch recorded yet" wording.
         self._has_memory = remembered is not None
 
@@ -1320,6 +1320,7 @@ class SettingsApp:
                               else settings_io.preset_fkeys())
         self._disarm()
         self._render_hotkey_grid()
+        self._render_engine_control()
         self._render_done_page()
         self._render_welcome_page()
 
@@ -1480,6 +1481,7 @@ class SettingsApp:
         else:
             self.capture_lbl.config(text="")
         self._disarm()
+        self._render_engine_control()
         self._render_done_page()
         self._render_welcome_page()
         return "break"
@@ -1508,8 +1510,8 @@ class SettingsApp:
         self._section(f, "behavior.engine.heading", level="H1")
         self._prose(f, "behavior.engine.body").pack(fill="x", pady=(sp(2), sp(6)))
 
-        # Two-mode engine control (#198): remember-mode (start on the Ctrl+Alt+L
-        # memory, shown read-only) vs fixed-mode (a defaults.api pin). A shared
+        # Two-mode engine control (#198): remember-mode (start on the remembered
+        # engine, shown read-only) vs fixed-mode (a defaults.api pin). A shared
         # StringVar drives the mode radio pair. The fixed picker is a radio per engine
         # (#201's widget, replacing the #198 combobox): every engine stays visible
         # so the user learns they exist, and each is always selectable -- the
@@ -1537,11 +1539,17 @@ class SettingsApp:
         # byte-identity of an untouched save.
         self.engine_var = tk.StringVar(value=config.AVAILABLE_APIS[self.engine_index])
         self._engine_radios = {}
+        # Each engine's own hotkey stands below its radio (#355), as a label of its own:
+        # it works in either mode, so it must not grey out with the radios.
+        self._engine_key_lbls = {}
         for a in config.AVAILABLE_APIS:
             rb = ttk.Radiobutton(card, style="Card.TRadiobutton", value=a,
                                  variable=self.engine_var, command=self._on_engine)
             rb.pack(anchor="w", padx=(sp(24), 0), pady=(sp(1), 0))
             self._engine_radios[a] = rb
+            lbl = self._prose_dyn(card, surface="Card.Muted.")
+            lbl.pack(fill="x", padx=(sp(48), 0), pady=(0, sp(4)))
+            self._engine_key_lbls[a] = lbl
 
         # What the tool says of its own accord (D-035, D-037).
         self._section(f, "behavior.notices.heading", level="H2", pady=(sp(28), sp(8)))
@@ -1732,10 +1740,13 @@ class SettingsApp:
             rb.config(text=f"{config.API_DISPLAY[a]['label']} — "
                            f"{strings.t('engine.desc.' + a, self.lang)}")
             rb.state(["!disabled"] if mode_fixed else ["disabled"])
+        for action, a in config.ENGINE_ACTIONS.items():
+            self._engine_key_lbls[a].config(
+                text=self._pretty_combo(self.hotkeys_state[action]))
         self.engine_var.set(config.AVAILABLE_APIS[self.engine_index])
 
         # The remember label names the engine remember-mode will start on: the real
-        # Ctrl+Alt+L memory when one exists, else the built-in default under the "no
+        # memory when one exists, else the built-in default under the "no
         # switch recorded yet" wording. Read-only -- the settings app never writes the
         # memory (D-028 retired its one write lane, the #178 wizard preselect).
         disp = config.API_DISPLAY[self._remember_display_api]["label"]

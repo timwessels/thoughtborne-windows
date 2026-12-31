@@ -34,6 +34,9 @@ What it pins:
     of today's behaviour that must not drift), a keyless start with a stolen key
     (both yellow lines compose), and the shortfall the manager never got to
     attribute, which shows the verdict without an empty panel.
+  - The engine hotkeys (#355): the callback the real `_register_hotkeys` registers for
+    each selects that key's own engine, and a lost one is marked in the engine list, the
+    only place on the masthead that shows it.
   - A static guard that the panel's handover keeps reading HOTKEYS rather than
     being "simplified" onto `_pairs` -- which would fill the one surface that
     names the lost combos with placeholders instead.
@@ -51,6 +54,7 @@ import sys
 import tempfile
 import types
 from pathlib import Path
+from unittest import mock
 
 # ---- Windows-only / third-party modules the import chain needs, faked exactly as
 # in test_hotkey_suspend_wiring.py: audio_handler pulls in msvcrt/pyaudio,
@@ -373,6 +377,33 @@ def test_a_partial_loss_keeps_the_masthead_names_the_combo_and_opens_settings():
     assert app.spawns == 1, f"settings spawns: {app.spawns}"
 
 
+def test_each_engine_hotkey_selects_its_own_engine():
+    # #355: what the real _register_hotkeys hands the manager, called. A callback built in
+    # a loop is easily one that selects the last engine whichever key is pressed.
+    app, registered = mock.MagicMock(), {}
+    manager = mock.MagicMock(registered_count=1, expected_count=1)
+    manager.register = lambda combo, callback, name: registered.update({name: (combo, callback)})
+    with scheme(), mock.patch.object(tb, "HotkeyManager", return_value=manager):
+        assert tb.ThoughtborneApp._register_hotkeys(app) is True
+    assert list(registered) == list(SHIPPED), list(registered)
+    for (name, api), digit in zip(config.ENGINE_ACTIONS.items(), "12345"):
+        combo, callback = registered[name]
+        assert combo == f"ctrl+alt+shift+{digit}", (name, combo)
+        app.select_engine.reset_mock()
+        callback()
+        app.select_engine.assert_called_once_with(api)
+
+
+def test_a_lost_engine_key_is_marked_in_the_engine_list_and_named():
+    app = _FakeApp(manager_with(("ctrl+alt+shift+2", "select_engine_soniox_live")))
+    with scheme():
+        app._announce_hotkey_state(False)
+    startup, stolen = app.text("startup"), app.text("hotkeys-stolen")
+    assert f"{GLYPH}   Soniox Live" in startup, startup
+    assert "use Soniox" not in startup, "the KEYS grid lists the engine hotkeys as well (D-038)"
+    assert "use Soniox Live" in stolen and "Ctrl+Alt+Shift+2" in stolen, stolen
+
+
 def test_a_total_loss_stays_exactly_what_it_was():
     # 0/N is almost always a second instance, which D-004's mutex refuses long
     # before this runs. No masthead, and no window opening on top of an instance
@@ -443,6 +474,8 @@ CASES = [
     test_a_lost_stop_does_not_drag_the_start_key_with_it,
     test_a_full_house_is_the_masthead_it_always_was,
     test_a_partial_loss_keeps_the_masthead_names_the_combo_and_opens_settings,
+    test_each_engine_hotkey_selects_its_own_engine,
+    test_a_lost_engine_key_is_marked_in_the_engine_list_and_named,
     test_a_total_loss_stays_exactly_what_it_was,
     test_a_keyless_start_with_a_stolen_key_says_both_things,
     test_a_shortfall_with_nothing_attributed_shows_no_empty_panel,

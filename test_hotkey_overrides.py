@@ -63,7 +63,8 @@ logging.getLogger('Thoughtborne.Config').setLevel(logging.CRITICAL)
 import hotkey_parse as hp
 import settings_io
 from config import (apply_hotkey_overrides, mistrigger_key_map, toggle_stop_action,
-                    hotkey_registration_plan, TOGGLE_STOP_ACTIONS, DEFAULT_HOTKEYS)
+                    hotkey_registration_plan, TOGGLE_STOP_ACTIONS, DEFAULT_HOTKEYS,
+                    AVAILABLE_APIS, ENGINE_ACTIONS)
 
 SHOW = "--show" in sys.argv
 
@@ -625,6 +626,17 @@ def test_shipped_defaults_are_static():
             f"D-012: default {action}={combo!r} uses layout-resolved key {key!r}"
 
 
+def test_every_engine_has_its_own_hotkey():
+    # #355, D-038: an engine added to or taken out of the lineup needs its line in
+    # DEFAULT_HOTKEYS too. The five follow the stepping key, in the order of the engines
+    # -- that order the console relies on, not on the digits.
+    actions = list(DEFAULT_HOTKEYS)
+    after = actions.index("switch_api") + 1
+    assert list(ENGINE_ACTIONS.values()) == AVAILABLE_APIS, ENGINE_ACTIONS
+    assert actions[after:after + len(ENGINE_ACTIONS)] == list(ENGINE_ACTIONS), actions
+    assert [a for a in actions if a.startswith("select_engine_")] == list(ENGINE_ACTIONS), actions
+
+
 def test_shipped_combos_are_canonical():
     # #275: both shipped schemes must already be in the one spelling -- a hand-
     # written 'control+alt+p' or 'alt+ctrl+w' among them would put a second
@@ -782,6 +794,7 @@ CASES = [
     test_first_combo_retired,
     test_shipped_defaults_are_static,
     test_shipped_schemes_carry_no_rejected_combo,
+    test_every_engine_has_its_own_hotkey,
     test_shipped_combos_are_canonical,
     test_readme_hotkey_tables_match_defaults,
     test_combo_keys,
