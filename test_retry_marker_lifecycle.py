@@ -86,7 +86,9 @@ leaves no marker.
     the wait recorded rather than slept: what is held is the call, its order and
     its wait, never the effect at ElevenLabs -- a premature DELETE is answered
     200 there and changes nothing, which no fake can see. One more case holds
-    the factory to building that class for the `elevenlabs` id.
+    the factory to building that class for the `elevenlabs` id. The Groq engine has
+    one case of its own: an error puts its type on the console line and nothing of
+    its text, and the log still gets the whole exception (#127).
 
   - #350 ends a Soniox Live session at the first pause, so one more case holds the
     real SonioxLiveTranscriber.transcribe() to what that rests on: a session that
@@ -2032,6 +2034,42 @@ def test_factory_builds_elevenlabs():
     assert engine.get_name() == config.API_DISPLAY["elevenlabs"]["label"], engine.get_name()
 
 
+def test_groq_error_line_names_the_type_only():
+    """#127: whatever Groq answers -- an HTML error page, or a 429 whose text is one
+    line but several console rows long -- the ERROR line names the exception type
+    and nothing of its text. The exception itself rides along for the log."""
+    dummy = ah.ARCHIVE_FOLDER / "groq_input.mp3"
+    dummy.touch()
+    engine = tr.GroqTranscriber.__new__(tr.GroqTranscriber)
+    engine.model = "whisper-large-v3"
+    lg = logging.getLogger("Thoughtborne")
+    old = lg.level
+    for text in ("<!DOCTYPE html>\n<html>\n<body>502 Bad Gateway</body>\n</html>",
+                 "Error code: 429 - " + "Rate limit reached for model. " * 15):
+        error = RuntimeError(text)
+
+        def fail(**kw):
+            raise error
+        engine.client = types.SimpleNamespace(audio=types.SimpleNamespace(
+            transcriptions=types.SimpleNamespace(create=fail)))
+        records = []
+        cap = logging.Handler(logging.ERROR)
+        cap.emit = records.append
+        lg.setLevel(logging.ERROR)
+        lg.addHandler(cap)
+        tag = tr._ErrorTag()
+        try:
+            result = engine.transcribe(str(dummy), 60.0, error_sink=tag)
+        finally:
+            lg.removeHandler(cap)
+            lg.setLevel(old)
+        assert result == "" and tag.errored is True, "not reported as failed"
+        lines = [rec.getMessage() for rec in records]
+        assert lines == ["Error during Groq transcription: RuntimeError"], f"{lines}"
+        assert records[0].exc_info and records[0].exc_info[1] is error, \
+            "the log would lose the full error"
+
+
 # ---- #138/#159 direct unit tests for the two coarse-category mappers --------
 # _groq_error_reason / _http_status_reason turn a provider failure into the
 # coarse reason string #159 shows the user, so pin every branch of each. The http
@@ -2268,6 +2306,8 @@ CASES = [
     test_elevenlabs_error_reason_maps_measured_bodies,
     test_elevenlabs_tags_scribe_token,
     test_factory_builds_elevenlabs,
+    # #127 the Groq engine's own error line
+    test_groq_error_line_names_the_type_only,
     # #138/#159 direct unit tests for the two coarse-category mappers
     test_groq_error_reason_maps_every_branch,
     test_http_status_reason_maps_every_branch,

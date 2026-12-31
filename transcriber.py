@@ -206,7 +206,7 @@ class AbstractTranscriber(ABC):
         suffix = f" ({detail})" if detail else ""
         logger.error(
             f"[AUTH] {self.get_name()}: API key rejected{suffix}. "
-            f"Check {env_var} in .env, then restart Thoughtborne."
+            f"Check {env_var} in Settings."
         )
 
     @property
@@ -609,7 +609,9 @@ class GroqTranscriber(AbstractTranscriber):
                 error_sink.errored, error_sink.reason = True, "auth"
             return ""
         except Exception as e:
-            logger.error(f"Error during Groq transcription: {e}", exc_info=True)
+            # The type name alone, not _one_line_error: Groq's 429 text is one line but
+            # several console rows long. exc_info keeps the full error in the log.
+            logger.error(f"Error during Groq transcription: {type(e).__name__}", exc_info=True)
             if error_sink is not None:
                 error_sink.errored, error_sink.reason = True, _groq_error_reason(e)
             return ""

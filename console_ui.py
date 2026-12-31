@@ -786,13 +786,14 @@ def _reason_pair(reason, provider, inconclusive):
     return pair[0].replace("{P}", p), pair[1].replace("{P}", p)
 
 
-def render_transcription_failed(seq, model_label, footer,
+def render_transcription_failed(seq, model_label, footer, settings_key,
                                 *, reason=None, provider=None,
                                 inconclusive=False, ansi):
     """`footer`: the RETRY footer -- both keys this panel names in prose, retry
     and switch, are read out of it by name; there is no fallback key in the
     renderer (D-019). The app hands `_footer_keys(retry=True)` here, and the
-    ladder holds it to that (#290)."""
+    ladder holds it to that (#290). `settings_key`: the open-settings combo,
+    named for a rejected key only."""
     seq_part = f" (seq {seq})" if (seq is not None and seq >= 0) else ""
     pair = _reason_pair(reason, provider, inconclusive)
     is_auth = reason == "auth" and not inconclusive
@@ -816,8 +817,9 @@ def render_transcription_failed(seq, model_label, footer,
         lines.append(dline("", ansi))
     lines.append(dzone([("WHAT NOW", (BOLD,))], ansi))
     if is_auth:
-        lines.append(dline([("  fix the key, then restart -- the recording will wait for you", (BOLD,))], ansi))
-        lines.append(dline([('  set the key in Settings (Start menu "Thoughtborne Settings")', (DIM,))], ansi))
+        lines.append(dline([("  " + truncate_end(
+            f"fix the key in Settings ({settings_key})", INNER - 4), (BOLD,))], ansi))
+        lines.append(dline([("  saving restarts the tool -- the recording will wait for you", (DIM,))], ansi))
     elif is_credits:
         p = provider or "Soniox"
         lines.append(dline([("  " + truncate_end(
@@ -969,8 +971,8 @@ def render_already_running(*, ansi):
     ]
 
 
-def render_switch_failed(current_label, lineup, switch_key, missing=None,
-                         *, ansi):
+def render_switch_failed(current_label, lineup, switch_key, settings_key,
+                         missing=None, *, ansi):
     """`missing`: the env-var names of the skipped entries (see switch_api). When
     present, the panel names them so the console user keeps the actionable info
     the file-only skip lines carry (#44/#109)."""
@@ -980,7 +982,8 @@ def render_switch_failed(current_label, lineup, switch_key, missing=None,
         _failed_top("FAILED", "no other API available", ansi),
         dline(f"    staying on {current_label}", ansi),
         dzone([("WHAT NOW", (BOLD,))], ansi),
-        dline("  add the missing key(s) to .env (see README), then restart", ansi),
+        dline("  " + truncate_end(
+            f"add another key in Settings ({settings_key})", INNER - 4), ansi),
     ]
     if miss_line:
         lines.append(dline(miss_line, ansi))
@@ -1054,7 +1057,7 @@ def render_keyless_notice(settings_key, *, ansi):
     open-settings combo (respects #55 overrides), echoing the masthead's yellow
     guidance line. Reuses the SETUP NEEDED tag of the no-API panel: same
     situation (a key is needed), same calm colour."""
-    step = f"enter an API key in Settings ({settings_key}), then restart"
+    step = f"enter an API key in Settings ({settings_key})"
     return [
         dtop(ansi),
         _tag_headline(LAMP + " SETUP NEEDED", (BOLD, YELLOW),
@@ -1068,7 +1071,9 @@ def render_keyless_notice(settings_key, *, ansi):
 def render_noapi_panel(missing, other_failures, env_dir, *, ansi):
     """No constructible API at startup. Tim's call (#109): yellow SETUP NEEDED,
     numbered steps, never red -- a missing first-run key is a setup step, not an
-    error. `missing`: [(env_var, [api_slots])]; `other_failures`: [(slot, reason)]."""
+    error. Since #200 it shows only when an engine that has its key still fails, so
+    a `.env` exists: never suggest copying `.env.example` over it (#127).
+    `missing`: [(env_var, [api_slots])]; `other_failures`: [(slot, reason)]."""
     zone = "PROBLEMS" if other_failures else "MISSING"
     lines = [
         dtop(ansi),
@@ -1076,13 +1081,12 @@ def render_noapi_panel(missing, other_failures, env_dir, *, ansi):
                       "  Thoughtborne cannot transcribe yet", ansi),
         dzone([("WHAT NOW", (BOLD,))], ansi),
         dline("  Thoughtborne turns speech into text using an online service.", ansi),
-        dline("  It needs one service key -- a one-time setup:", ansi),
+        dline("  No service could be started, see below. Another key may help:", ansi),
         dline("  1. Get a key -- .env.example lists where to sign up:", ansi),
         dline("       GROQ_API_KEY        - free, no payment details needed", ansi),
         dline("       SONIOX_API_KEY      - prepaid, high accuracy for German", ansi),
         dline("       ELEVENLABS_API_KEY  - high accuracy, fast", ansi),
-        dline("  2. Enter it in Thoughtborne Settings (Start menu), or", ansi),
-        dline("     copy .env.example to .env and paste the key there", ansi),
+        dline("  2. Paste it into the .env file in the folder shown below", ansi),
         dline("  3. Start Thoughtborne again (double-click Thoughtborne.bat)", ansi),
         dzone([(zone, (BOLD,))], ansi),
     ]

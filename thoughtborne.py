@@ -1311,11 +1311,12 @@ class ThoughtborneApp:
                 # No task exists on this path, so the OutputManager funnel never
                 # sees it -- emit the failure panel directly (#109). Runs on the
                 # listener thread: _emit_block only enqueues (#11).
+                settings_key = self._show('open_settings')
                 self._emit_block(
                     'self-test-failed',
                     lambda ansi: console_ui.render_selftest_failed(
                         "self-test failed -- no transcription received",
-                        ("check your API key in Settings,",
+                        (f"check your API key in Settings ({settings_key}),",
                          f"then see {LOG_FILE.name} for details"),
                         ansi=ansi))
 
@@ -1490,8 +1491,9 @@ class ThoughtborneApp:
             print("\n" + "\n".join(lines))
         except Exception as e:
             logger.debug(f"No-API panel render failed: {e}")
-            print("\nERROR: No transcription API available -- add a key to .env "
-                  "(copy .env.example to .env, see the README).")
+            print("\nERROR: No transcription service could be started -- details in "
+                  f"{LOG_FILE.name}. Another key may help: paste it into .env "
+                  "(see the README).")
 
     def switch_api(self):
         """Switch to the next constructible transcription API (#40).
@@ -1558,14 +1560,14 @@ class ThoughtborneApp:
             current_label = self.transcriber.get_name()
             logger.error(f"No other API available -- staying on {current_label}", extra=FILE_ONLY)
             if missing:
-                logger.error(f"Missing API key(s): {', '.join(missing)} -- add them to "
-                             f".env (see README), then restart Thoughtborne.", extra=FILE_ONLY)
+                logger.error(f"Missing API key(s): {', '.join(missing)}", extra=FILE_ONLY)
             switch_key = self._show('switch_api')
+            settings_key = self._show('open_settings')
             self._emit_block(
                 'switch-failed',
                 lambda ansi: console_ui.render_switch_failed(
-                    current_label, self._lineup_data(), switch_key, missing,
-                    ansi=ansi))
+                    current_label, self._lineup_data(), switch_key, settings_key,
+                    missing, ansi=ansi))
 
         except Exception as e:
             logger.error(f"Error in API switch: {e}", exc_info=True)
@@ -2860,6 +2862,7 @@ class ThoughtborneApp:
                     'transcription-failed',
                     lambda ansi: console_ui.render_transcription_failed(
                         seq_shown, model, self._footer_keys(retry=True),
+                        self._show('open_settings'),
                         reason=reason, provider=provider, inconclusive=inconclusive,
                         ansi=ansi),
                     detail=f"seq={seq} reason={reason} provider={provider}")

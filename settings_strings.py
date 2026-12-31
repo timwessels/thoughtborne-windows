@@ -107,12 +107,12 @@ _EN = {
         "three keys, all five engines are available, switchable while dictating."),
     "provider.groq.heading": "Groq — the free lane",
     "provider.groq.body": (
-        "Free for transcription, no credit card needed (as of July 2026). Sign up "
+        "Free for transcription, no credit card needed (as of December 2026). Sign up "
         "at console.groq.com, create a key on the API-keys page and paste it here "
-        "— it is shown only once, so copy it right away. The free tier's limits — "
-        "about 2 hours of audio per clock-hour and 8 per day, shared across your "
-        "Groq account — leave plenty of room for personal dictation. Powers the "
-        "two Groq Whisper engines."),
+        "— it is shown only once, so copy it right away. Powers the two Groq Whisper "
+        "engines. On the free tier, each of them takes up to 100 dictations a day "
+        "(10 a minute) and 2 hours of audio a day (30 minutes an hour), counted "
+        "across your whole Groq account. That is enough for average use."),
     "provider.soniox.heading": "Soniox — the quality lane",
     "provider.soniox.body": (
         "Pay-as-you-go, no subscription (as of July 2026): $0.12 per hour of audio "
@@ -265,13 +265,13 @@ _EN = {
     "behavior.engine.heading": "Engine at startup",
     "behavior.engine.body": (
         "How Thoughtborne chooses its engine at startup — pick one of two modes. "
-        "Keep starting on the engine you last switched to with Ctrl+Alt+L "
-        "(Thoughtborne remembers it for you), or always start on one fixed engine "
-        "no matter what you switch to while dictating. Either way, Ctrl+Alt+L still "
-        "cycles through all the engines at any time while the tool runs. The "
-        "engines differ in quality and speed; the model lineup in the README has "
-        "the details."),
-    "behavior.engine.mode.remember": "Start with the engine I last switched to (Ctrl+Alt+L)",
+        "Keep starting on the engine you last switched to (Thoughtborne remembers "
+        "it for you), or always start on one fixed engine no matter what you switch "
+        "to while dictating. Either way, the key for switching engines (by default "
+        "Ctrl+Alt+L) still cycles through all the engines at any time while the "
+        "tool runs. The engines differ in quality and speed; the model lineup in "
+        "the README has the details."),
+    "behavior.engine.mode.remember": "Start with the engine I last switched to",
     "behavior.engine.mode.fixed": "Always start with:",
     "behavior.engine.remember.current": "Currently remembered: {engine}",
     "behavior.engine.remember.none": (
@@ -403,7 +403,8 @@ _EN = {
         "still be saved, and Thoughtborne restarts so they take effect — as long as "
         "no key is stored, "
         "this setup window opens again afterwards. You can add a key any time — reopen "
-        "settings from the running tool with Ctrl+Alt+G. Save and restart now?"),
+        "settings from the running tool (by default with Ctrl+Alt+G). Save and "
+        "restart now?"),
     "dlg.nokey.title_unreadable": "Key file couldn't be read",
     "dlg.nokey.body_unreadable": (
         "No API key is entered, and the .env file in the Thoughtborne folder could "
@@ -551,12 +552,13 @@ _DE = {
         "fünf Engines bereit, umschaltbar beim Diktieren."),
     "provider.groq.heading": "Groq – der kostenlose Weg",
     "provider.groq.body": (
-        "Für Transkription kostenlos, keine Kreditkarte nötig (Stand Juli 2026). "
+        "Für Transkription kostenlos, keine Kreditkarte nötig (Stand Dezember 2026). "
         "Auf console.groq.com registrieren, auf der API-Keys-Seite einen Key "
         "erstellen und hier einfügen – er wird nur einmal angezeigt, also gleich "
-        "kopieren. Die Free-Tier-Limits – rund 2 Stunden Audio pro Stunde und 8 "
-        "pro Tag, geteilt über das ganze Groq-Konto – lassen fürs persönliche "
-        "Diktieren viel Luft. Versorgt die beiden Groq-Whisper-Engines."),
+        "kopieren. Versorgt die beiden Groq-Whisper-Engines. Im Free Tier sind mit "
+        "jeder davon bis zu 100 Diktate am Tag (10 pro Minute) und 2 Stunden Audio "
+        "am Tag (30 Minuten pro Stunde) möglich, gezählt über dein ganzes "
+        "Groq-Konto. Für durchschnittliche Nutzung reicht das."),
     "provider.soniox.heading": "Soniox – der Qualitäts-Weg",
     "provider.soniox.body": (
         "Zahlung nach Verbrauch, kein Abo (Stand Juli 2026): 0,12 $ pro Stunde "
@@ -715,13 +717,13 @@ _DE = {
     "behavior.engine.heading": "Engine beim Start",
     "behavior.engine.body": (
         "Wie Thoughtborne beim Start seine Engine wählt – zwei Modi zur Wahl. "
-        "Entweder mit der Engine starten, auf die du zuletzt per Ctrl+Alt+L "
-        "gewechselt hast (Thoughtborne merkt sie sich), oder immer mit einer festen "
-        "Engine starten, egal was du beim Diktieren umschaltest. In beiden Fällen "
-        "wechselt Ctrl+Alt+L im laufenden Betrieb jederzeit durch alle Engines. "
-        "Die Engines unterscheiden sich in Qualität und Tempo; Details in der "
-        "Modell-Aufstellung im README."),
-    "behavior.engine.mode.remember": "Mit der zuletzt per Ctrl+Alt+L gewählten Engine starten",
+        "Entweder mit der Engine starten, auf die du zuletzt gewechselt hast "
+        "(Thoughtborne merkt sie sich), oder immer mit einer festen Engine starten, "
+        "egal was du beim Diktieren umschaltest. In beiden Fällen wechselt die Taste "
+        "zum Umschalten (standardmäßig Ctrl+Alt+L) im laufenden Betrieb jederzeit "
+        "durch alle Engines. Die Engines unterscheiden sich in Qualität und Tempo; "
+        "Details in der Modell-Aufstellung im README."),
+    "behavior.engine.mode.remember": "Mit der zuletzt gewählten Engine starten",
     "behavior.engine.mode.fixed": "Immer starten mit:",
     "behavior.engine.remember.current": "Zurzeit gemerkt: {engine}",
     "behavior.engine.remember.none": (
@@ -861,7 +863,8 @@ _DE = {
         "werden trotzdem gespeichert, und Thoughtborne startet neu, damit sie greifen "
         "– solange kein Key hinterlegt ist, öffnet sich diese Einrichtung danach "
         "wieder. Einen Key kannst du jederzeit ergänzen – öffne die Einstellungen "
-        "aus dem laufenden Tool mit Ctrl+Alt+G. Jetzt speichern und neu starten?"),
+        "aus dem laufenden Tool (standardmäßig mit Ctrl+Alt+G). Jetzt speichern "
+        "und neu starten?"),
     "dlg.nokey.title_unreadable": "Key-Datei nicht lesbar",
     "dlg.nokey.body_unreadable": (
         "Es ist kein API-Key eingetragen, und die Datei .env im Thoughtborne-Ordner "

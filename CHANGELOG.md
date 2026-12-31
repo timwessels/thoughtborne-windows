@@ -173,6 +173,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An API key with a space inside its quotes works.** With `KEY="abc "` in `.env`, every
   request to ElevenLabs, Groq and the file-based Soniox engine failed, and the error message
   wrote the key into the log. Now the space is removed (#170).
+- **Help texts point to places that exist.** When a service rejected your API key, the
+  console sent you to a Start-menu entry that is long gone. Now it names the key that
+  opens the settings, `Ctrl+Alt+G` unless you changed it, and says that saving restarts
+  the tool while the recording waits. A failed self-test names that key too, and so does a
+  model switch that finds no other engine available, which used to send you to `.env`.
+  When no service can be started at all, the console no longer suggests copying
+  `.env.example` to `.env`, which could have overwritten your keys. The Groq card in the
+  settings window states the current free limits: up to 100 dictations and two hours of
+  audio a day for each of the two Groq engines. Where the window mentions `Ctrl+Alt+L` or
+  `Ctrl+Alt+G` in its explanations, it now says that these are the defaults. An error from
+  Groq takes one line on the console, and the log keeps the full error (#127).
 
 ## [1.3.0] - 2026-11-25
 

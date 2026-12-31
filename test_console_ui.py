@@ -213,6 +213,7 @@ PASTE = combo_for(DEFAULT_HOTKEYS, "stop_recording_clipboard")
 OPEN = combo_for(DEFAULT_HOTKEYS, "open_history")
 START = combo_for(DEFAULT_HOTKEYS, "start_recording")
 RETRY = combo_for(DEFAULT_HOTKEYS, "retry_last_failed")
+SETTINGS = combo_for(DEFAULT_HOTKEYS, "open_settings")
 
 
 def footer_for(scheme, retry=False):
@@ -369,11 +370,11 @@ def check_accent_state():
         u.render_rec_strip(REC_STOPS, paused=True, ansi=True),
         u.render_ok_strip(12, 184, False, model, FOOTER, ansi=True),
         u.render_waiting_strip(12, 184, WAIT_STOPS, ansi=True),
-        u.render_transcription_failed(12, model, FFOOTER, ansi=True),
-        u.render_transcription_failed(12, model, FFOOTER,   # #159 reason block
+        u.render_transcription_failed(12, model, FFOOTER, SETTINGS, ansi=True),
+        u.render_transcription_failed(12, model, FFOOTER, SETTINGS,   # #159 reason block
                                       reason="no-connection", provider="Soniox",
                                       ansi=True),
-        u.render_transcription_failed(12, model, FFOOTER,   # #179 credits block
+        u.render_transcription_failed(12, model, FFOOTER, SETTINGS,   # #179 credits block
                                       reason="no-credit", provider="Soniox",
                                       ansi=True),
         u.render_mic_failed(model, FOOTER, ansi=True),   # #179
@@ -541,15 +542,15 @@ def check_ctrl_alt_counts():
         ("saved", u.render_saved_strip(12.3, RETRY, ansi=True), 1),
         # retry prose + switch prose + the footer's lead
         ("transcription_failed", u.render_transcription_failed(
-            12, model, FFOOTER, ansi=True), 3),
+            12, model, FFOOTER, SETTINGS, ansi=True), 3),
         ("transcription_failed/reason", u.render_transcription_failed(   # #159 reason block adds none
-            12, model, FFOOTER, reason="no-connection",
+            12, model, FFOOTER, SETTINGS, reason="no-connection",
             provider="Groq", ansi=True), 3),
-        ("transcription_failed/auth", u.render_transcription_failed(     # #159 auth names no key at all
-            12, model, FFOOTER, reason="auth",
-            provider="Soniox", ansi=True), 1),
+        ("transcription_failed/auth", u.render_transcription_failed(     # #127 settings prose + lead
+            12, model, FFOOTER, SETTINGS, reason="auth",
+            provider="Soniox", ansi=True), 2),
         ("transcription_failed/credits", u.render_transcription_failed(  # #179 top-up prose + lead
-            12, model, FFOOTER, reason="no-credit",
+            12, model, FFOOTER, SETTINGS, reason="no-credit",
             provider="Soniox", ansi=True), 2),
         ("insert_failed", u.render_insert_failed(
             12, WAIT_STOPS, model, FOOTER, ansi=True), 2),
@@ -559,11 +560,11 @@ def check_ctrl_alt_counts():
             model, FOOTER, ansi=True), 1),
         ("selftest_failed", u.render_selftest_failed(
             "self-test failed -- no transcription received",
-            ("check your API key in Settings,", f"then see {LOG_FILE.name} for details"),
-            ansi=True), 0),
+            (f"check your API key in Settings ({SETTINGS}),", f"then see {LOG_FILE.name} for details"),
+            ansi=True), 1),
         ("hotkeys_failed", u.render_hotkeys_failed(ansi=True), 0),
         ("switch_failed", u.render_switch_failed(
-            model, lu, SWITCH, missing=["SONIOX_API_KEY"], ansi=True), 1),
+            model, lu, SWITCH, SETTINGS, missing=["SONIOX_API_KEY"], ansi=True), 2),
         ("switched", u.render_switched_panel(model, lu, SWITCH, ansi=True), 1),
         ("recovered", u.render_recovered_panel(
             "2026-07-11 03:14", 42, False, True, PATHS[3] + r"\history\audio", RETRY,
@@ -777,14 +778,14 @@ def check_glyph_on_strips():
 def check_failed_reason_block():
     """#159: the FAILED reason block says why -- CYAN (never the masthead-exclusive
     ACCENT), L1 left-anchored / L2 right-anchored, auth points at Settings (not
-    [AUTH]/.env), an uncategorized failure keeps the generic hint, and the
-    inconclusive flag shows 'came back empty' over the raw category, its second
-    line the service-error step (#334)."""
+    [AUTH]/.env or the Start menu), an uncategorized failure keeps the generic
+    hint, and the inconclusive flag shows 'came back empty' over the raw category,
+    its second line the service-error step (#334)."""
     model = "Soniox Live"
 
     def render(**kw):
         return u.render_transcription_failed(
-            12, model, FFOOTER, ansi=True, **kw)
+            12, model, FFOOTER, SETTINGS, ansi=True, **kw)
 
     # Every categorized reason renders a CYAN two-line block, never ACCENT.
     for reason in ("no-connection", "service-error", "rate-limited", "auth", "no-credit"):
@@ -800,14 +801,14 @@ def check_failed_reason_block():
     if "Groq" not in groq:
         _record(f"failed: provider token not interpolated: {groq!r}")
 
-    # auth points at Settings, not [AUTH] / .env, and shows the key message -- a
-    # rejected key is a conclusive verdict, never the inconclusive 'came back
-    # empty' (#159: auth is never marked inconclusive, so it keeps its own guidance).
+    # auth points at Settings, not [AUTH] / .env / the Start menu, and shows the key
+    # message -- a rejected key is a conclusive verdict, never the inconclusive 'came
+    # back empty' (#159: auth is never marked inconclusive, so it keeps its own guidance).
     auth = strip("".join(render(reason="auth", provider="Soniox")))
     if "Settings" not in auth:
         _record("failed/auth: does not mention Settings")
-    if "[AUTH]" in auth or ".env" in auth:
-        _record(f"failed/auth: still references [AUTH]/.env: {auth!r}")
+    if "[AUTH]" in auth or ".env" in auth or "Start menu" in auth:
+        _record(f"failed/auth: references a stale signpost: {auth!r}")
     if "turned down the API key" not in auth:
         _record("failed/auth: did not show the auth key message")
     if "came back empty" in auth:
@@ -1225,8 +1226,8 @@ FOOTER_SCHEMES = {
     "four-modifier": {n: ("ctrl+alt+shift+win+u" if n == "exit_program"
                           else "ctrl+alt+shift+win+f24") for n in DEFAULT_HOTKEYS},
 }
-# The prose each panel must spell out in full, per surface -- {r}/{s}/{p} are the
-# scheme's retry / switch / paste combos. Every one of these fits the guard budget
+# The prose each panel must spell out in full, per surface -- {r}/{s}/{p}/{g} are
+# the scheme's retry / switch / paste / settings combos. Every one of these fits the guard budget
 # for any legal combo, so a truncation can never hide a miss.
 PROSE = {
     "typed_capped": ["full text kept in history -- {p} pastes"],
@@ -1235,6 +1236,9 @@ PROSE = {
     "recovered": ["once hotkeys work, press {r}"],
     "failed/None": ["press {r} to retry this recording", "or switch the model ({s})"],
     "failed/no-credit": ["top up, then press {r}"],
+    "failed/auth": ["fix the key in Settings ({g})"],
+    "switch_failed": ["add another key in Settings ({g})"],
+    "keyless": ["enter an API key in Settings ({g})"],
 }
 
 
@@ -1274,6 +1278,7 @@ def check_footer_schemes():
         r = combo_for(scheme, "retry_last_failed")
         sw = combo_for(scheme, "switch_api")
         pa = combo_for(scheme, "stop_recording_clipboard")
+        se = combo_for(scheme, "open_settings")
         surfaces = [
             ("ok", "ok", u.render_ok_strip,
              dict(seq=12, chars=184, sent=False, model_label=model, footer=f), [f]),
@@ -1283,6 +1288,10 @@ def check_footer_schemes():
             ("typed_capped", "typed_capped", u.render_typed_capped,
              dict(cap=4000, original_chars=30818, paste_key=pa, model_label=model,
                   footer=f), [f]),
+            ("switch_failed", "switch_failed", u.render_switch_failed,
+             dict(current_label=model, lineup=lineup_for(DEFAULT_API), switch_key=sw,
+                  settings_key=se, missing=["SONIOX_API_KEY"]), []),
+            ("keyless", "keyless", u.render_keyless_notice, dict(settings_key=se), []),
             ("mic_failed", "mic_failed", u.render_mic_failed,
              dict(model_label=model, footer=f), [f]),
             ("insert_failed", "insert_failed", u.render_insert_failed,
@@ -1309,7 +1318,8 @@ def check_footer_schemes():
             surfaces.append((f"failed/{reason}", "transcription_failed",
                              u.render_transcription_failed,
                              dict(seq=12, model_label=model, footer=ff,
-                                  reason=reason, provider="Soniox"), [ff]))
+                                  settings_key=se, reason=reason,
+                                  provider="Soniox"), [ff]))
         for label, red, fn, kw, key_lists in surfaces:
             name = f"{label} [{sname}]"
             lines = fn(ansi=True, **kw)
@@ -1343,7 +1353,7 @@ def check_footer_schemes():
             # Prose spells the combination out, and never offers a bare key.
             text = strip(joined)
             for want in PROSE.get(label, []):
-                want = want.format(r=r, s=sw, p=pa)
+                want = want.format(r=r, s=sw, p=pa, g=se)
                 if want not in text:
                     _record(f"{name}: prose does not read {want!r}: {text!r}")
             for combo in (r, sw, pa):
@@ -1753,7 +1763,7 @@ _STRESS_NEUTRAL = {
     "keys_inactive": False,
     "current_label": "Engine Under Test", "new_label": "Engine Under Test",
     "env_dir": PATHS[3],
-    "action_lines": ("check your API key in Settings,", "then see the log"),
+    "action_lines": (f"check your API key in Settings ({SETTINGS}),", "then see the log"),
 }
 _STRESS_OVERRIDE = {   # where one parameter name means two different things
     ("render_selftest_failed", "reason"): "self-test failed -- no transcription received",
@@ -1941,6 +1951,9 @@ def _stress_visibility(tag, rname, kw, lines):
     for pname, value in kw.items():
         if value is None or not _is_stress_visible(rname, pname):
             continue
+        if (rname, pname) == ("render_transcription_failed", "settings_key") \
+                and (kw["reason"] != "auth" or kw["inconclusive"]):
+            continue      # the panel names this key for a rejected key only
         tokens = _visible_tokens(value)
         if not tokens:
             continue      # nothing to ask of the screen -- the stale guard has it
@@ -2084,7 +2097,7 @@ def check_keyless_lineup():
             ("masthead", _masthead_with(lu)),
             ("switched", u.render_switched_panel(model, lu, SWITCH, ansi=True)),
             ("switch_failed", u.render_switch_failed(
-                model, lu, SWITCH, missing=["SONIOX_API_KEY"], ansi=True)),
+                model, lu, SWITCH, SETTINGS, missing=["SONIOX_API_KEY"], ansi=True)),
         ]
         for rname, lines in renders:
             if "(default)" in strip("".join(lines)):
@@ -2297,17 +2310,17 @@ def main():
         run("switched", u.render_switched_panel,
             dict(new_label=model, lineup=lineup, switch_key=SWITCH))
         run("switch_failed", u.render_switch_failed,
-            dict(current_label=model, lineup=lineup, switch_key=SWITCH,
+            dict(current_label=model, lineup=lineup, switch_key=SWITCH, settings_key=SETTINGS,
                  missing=["SONIOX_API_KEY", "GROQ_API_KEY"]))
         run("switch_failed", u.render_switch_failed,   # empty branch (non-key skips)
-            dict(current_label=model, lineup=lineup, switch_key=SWITCH, missing=[]))
+            dict(current_label=model, lineup=lineup, switch_key=SWITCH, settings_key=SETTINGS, missing=[]))
         run("device_loss", u.render_device_loss,
             dict(duration=12.0, model_label=model, footer=FFOOTER))
         run("mic_failed", u.render_mic_failed,   # #179: audio stream would not open
             dict(model_label=model, footer=FOOTER))
         run("selftest_failed", u.render_selftest_failed, dict(   # mirrors the app copy (thoughtborne.py)
             reason="self-test failed -- no transcription received",
-            action_lines=("check your API key in Settings,", f"then see {LOG_FILE.name} for details")))
+            action_lines=(f"check your API key in Settings ({SETTINGS}),", f"then see {LOG_FILE.name} for details")))
 
         for seq in (None, 12, 99999):
             for chars in (7, 184, 99999):
@@ -2336,11 +2349,11 @@ def main():
                 for provider in ("Soniox", "Groq", "ElevenLabs"):
                     run("transcription_failed", u.render_transcription_failed, dict(
                         seq=seq, model_label=model, footer=FFOOTER,
-                        reason=reason, provider=provider))
+                        settings_key=SETTINGS, reason=reason, provider=provider))
             # inconclusive (Soniox-Live async file lane empty + errored): the flag wins
             # over the category, so the "came back empty" message shows.
             run("transcription_failed", u.render_transcription_failed, dict(
-                seq=seq, model_label=model, footer=FFOOTER,
+                seq=seq, model_label=model, footer=FFOOTER, settings_key=SETTINGS,
                 reason="service-error", provider="Soniox", inconclusive=True))
             run("insert_failed", u.render_insert_failed, dict(
                 seq=seq, stops=WAIT_STOPS, model_label=model, footer=FOOTER))
@@ -2408,12 +2421,12 @@ def main():
     twin("typed_capped", u.render_typed_capped, cap=4000, original_chars=30818,
          paste_key=PASTE, model_label="Soniox Live", footer=FOOTER)
     twin("transcription_failed", u.render_transcription_failed, seq=12,
-         model_label="Soniox Live", footer=FFOOTER)
+         model_label="Soniox Live", footer=FFOOTER, settings_key=SETTINGS)
     twin("transcription_failed/reason", u.render_transcription_failed, seq=12,
-         model_label="Soniox Live", footer=FFOOTER,
+         model_label="Soniox Live", footer=FFOOTER, settings_key=SETTINGS,
          reason="no-connection", provider="Soniox")
     twin("transcription_failed/credits", u.render_transcription_failed, seq=12,
-         model_label="Soniox Live", footer=FFOOTER,
+         model_label="Soniox Live", footer=FFOOTER, settings_key=SETTINGS,
          reason="no-credit", provider="Soniox")
     twin("mic_failed", u.render_mic_failed, model_label="Soniox Live",
          footer=FOOTER)
