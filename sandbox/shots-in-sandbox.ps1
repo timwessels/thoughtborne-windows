@@ -1,11 +1,10 @@
 # shots-in-sandbox.ps1 -- #288 screenshot lane inside Windows Sandbox.
 #
 # Sibling of verify-in-sandbox.ps1, with a different job: that one verifies the
-# PUBLISHED install path, this one photographs the CURRENT working tree. The two
+# INSTALL path, this one photographs the app from the current checkout. The two
 # differ where it matters:
 #   - source: a src.zip staged into the mapped folder (git archive of the
-#     checkout), not the release ZIP -- the whole point is showing code that is
-#     not released yet.
+#     checkout) and unpacked here, without setup.ps1.
 #   - console: HKCU\Console defaults are set before the launch so the Cockpit
 #     opens at a chosen size/font with no scrollbar (buffer == window), which a
 #     stock 80x25 conhost cannot give.

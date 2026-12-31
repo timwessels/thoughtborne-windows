@@ -30,8 +30,8 @@
 # -- but ASCII keeps it consistent with the rest of the harness).
 
 param(
-    # 'local'    -> install from the setup.ps1 in the mapped folder (to test a WIP
-    #               script; its ZIP fetch still needs the published release).
+    # 'local'    -> install the dev build (setup.ps1 + thoughtborne.zip) the host
+    #               launcher put into the mapped folder (#307).
     # 'oneliner' -> fetch and run the published setup.ps1 from the release URL
     #               (the real user path; needs a published release with the two
     #               assets -- #145 -- otherwise the fetch 404s).
@@ -252,9 +252,9 @@ function Save-EnvFingerprint {
 # key is present. The step-3 running guard passes too (no log yet, nothing running).
 # "Current" is load-bearing: a pre-#209 published release ran an older fingerprint
 # guard that would REFUSE an .env-only dir. That is not a gap -- this harness verifies
-# the NEXT release by design (the local setup.ps1 before the tag, the versioned
-# one-liner after the asset upload), so it is coupled to the working-tree setup.ps1
-# contract, never an old published one.
+# the NEXT release by design (the dev build before the tag, the versioned one-liner
+# after the asset upload), so it is coupled to the current setup.ps1 contract, never
+# an old published one.
 #
 # temp.env in the mapped folder holds one working key line (e.g. GROQ_API_KEY=...
 # or SONIOX_API_KEY=...). With a Groq key the engine carousel falls through to
@@ -269,9 +269,8 @@ New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 Copy-Item -LiteralPath $KeyFile -Destination (Join-Path $InstallDir '.env') -Force
 
 # --- 2) Run the install path ------------------------------------------------
-# Thread the release version into setup.ps1's own ZIP fetch (both modes need it:
-# even 'local' fetches the code ZIP from the release URL). Empty $Version leaves
-# setup.ps1 on its 'latest' default.
+# Thread the release version into setup.ps1's own ZIP fetch ('oneliner' only -- a
+# 'local' run brings its ZIP). Empty $Version leaves setup.ps1 on its 'latest' default.
 if ($Version) { $env:THOUGHTBORNE_VERSION = $Version }
 
 try {
@@ -293,9 +292,9 @@ try {
             Copy-Artifacts
             return
         }
-        # NOTE: setup.ps1 still fetches the code ZIP from the release URL, so even
-        # 'local' mode needs a published thoughtborne.zip asset to finish the copy.
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $localSetup
+        # With -Zip, setup.ps1 never falls back to the release download (#306), so a
+        # missing or broken ZIP ends as stage=install below.
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $localSetup -Zip (Join-Path $Share 'thoughtborne.zip')
     }
 } catch {
     Write-Result 'FAIL' ("stage=install: install path threw: {0}" -f $_.Exception.Message)
@@ -316,6 +315,11 @@ if (-not (Test-Path -LiteralPath (Join-Path $InstallDir 'thoughtborne.py'))) {
     Copy-Artifacts
     return
 }
+
+# What really got installed, read from the installation itself -- the verdict names
+# this, never what the launcher asked for (#307).
+$pyproject = Get-Content -LiteralPath (Join-Path $InstallDir 'pyproject.toml') -Raw -ErrorAction SilentlyContinue
+$installed = if ($pyproject -match '(?m)^\s*version\s*=\s*"([^"]+)"') { $matches[1] } else { 'unknown version' }
 
 # The throwaway key was already dropped into the install dir in step 1 (before the
 # install), so the setup.ps1 hand-off below starts a keyed instance.
@@ -538,7 +542,7 @@ if ($settingsShot) { $settingsField += "; settings-shot=$settingsShot" }
 # --- 9) Artifacts + verdict -------------------------------------------------
 Copy-Artifacts
 if ($selfTest -eq 'pass') {
-    Write-Result 'PASS' ("stage=self-test: installed to $InstallDir; hotkeys registered; self-test transcribed; $settingsField; $routeLabel; $shortcuts; $launchNote")
+    Write-Result 'PASS' ("stage=self-test: installed $installed to $InstallDir; hotkeys registered; self-test transcribed; $settingsField; $routeLabel; $shortcuts; $launchNote")
 } else {
-    Write-Result 'PARTIAL' ("stage=self-test: installed to $InstallDir; hotkeys registered; $selfDetail; $settingsField; $routeLabel; $shortcuts; $launchNote")
+    Write-Result 'PARTIAL' ("stage=self-test: installed $installed to $InstallDir; hotkeys registered; $selfDetail; $settingsField; $routeLabel; $shortcuts; $launchNote")
 }

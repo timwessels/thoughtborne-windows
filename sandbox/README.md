@@ -5,8 +5,8 @@ a clean Windows and checks it reaches a working state -- hotkeys registered, the
 the end-to-end self-test transcribes. It is the standard **pre-release sanity
 check** for the installer, and the place the `test_setup.py` static guard's honest
 gaps (real execution-policy bypass, real uv bootstrap and `uv sync`, real ZIP
-fetch/extract, shortcut creation, the actual end-to-end launch) get exercised for
-real.
+extract, shortcut creation, the actual end-to-end launch) get exercised for real.
+The download from the release is exercised only by a `oneliner` run (see *Modes*).
 
 The harness is **finished** and driven from the host by `run-sandbox.ps1`: you run
 one script, it starts a disposable sandbox, the sandbox installs and launches
@@ -22,24 +22,24 @@ limits of a green run are listed under *What it does not cover*.
 - Enable the feature once (admin, one reboot): turn on *Windows Sandbox* in
   *Turn Windows features on or off*, or from an elevated PowerShell enable the
   `Containers-DisposableClientVM` optional feature, then reboot.
-- A **published release carrying the two assets** (`setup.ps1` + `thoughtborne.zip`,
-  D-006). Both modes need one: even a `local` run has `setup.ps1` fetch the code ZIP
-  from the release URL -- see *Modes* below.
+- Network access: uv, Python, the packages and the self-test all need it.
+- For a `oneliner` run only, a **published release carrying the two assets**
+  (`setup.ps1` + `thoughtborne.zip`, D-006) -- see *Modes* below.
 
 ## Files
 
 - `run-sandbox.ps1` -- **the host-side launcher (this is what you run).** It
   preflights (Windows Sandbox present, `temp.env` present, and for a `local` run a
-  `setup.ps1` copy present), copies the `.wsb` template to `%TEMP%` with the real
-  host path and `-Mode`/`-Version` spliced in, starts the disposable sandbox by CLI
-  (`WindowsSandbox.exe`), waits for evidence that it really came up
-  (`-BootTimeoutSec`, exit 6 if nothing ever runs -- a sandbox that is alive but
-  slow is waited out instead, see *Exit codes*), and polls the mapped folder for this
-  run's `out-<timestamp>\RESULT.txt`. When it is done it stops the sandbox it
-  started (`-KeepSandbox` leaves it running) and writes a `HOST.txt` run record --
-  mode, version, timestamps, exit code, and whether the host screen was locked while
-  the run worked. It **never** runs the installer on the host -- the real install
-  path executes only inside the throwaway VM.
+  dev build of the current commit, which it copies into this folder), copies the
+  `.wsb` template to `%TEMP%` with the real host path and `-Mode`/`-Version` spliced
+  in, starts the disposable sandbox by CLI (`WindowsSandbox.exe`), waits for evidence
+  that it really came up (`-BootTimeoutSec`, exit 6 if nothing ever runs -- a sandbox
+  that is alive but slow is waited out instead, see *Verdicts*), and polls the mapped
+  folder for this run's `out-<timestamp>\RESULT.txt`. When it is done it stops the
+  sandbox it started (`-KeepSandbox` leaves it running) and writes a `HOST.txt` run
+  record -- mode, version, timestamps, exit code, and whether the host screen was
+  locked while the run worked. It **never** runs the installer on the host -- the real
+  install path executes only inside the throwaway VM.
 - `thoughtborne-install-test.wsb` -- the sandbox config, a **portable template**.
   Maps this `sandbox/` folder in and runs `verify-in-sandbox.ps1` at logon. Its
   `<HostFolder>` holds the placeholder token `SANDBOX_HOSTFOLDER_ABS_PATH`; **do
@@ -61,9 +61,9 @@ limits of a green run are listed under *What it does not cover*.
 - `settings-shot-checklist.md` -- what the settings-window screenshot is graded
   against, and the exact `SETTINGS-SHOT.txt` answer format. See *Settings-window lane*.
 - `shots-in-sandbox.ps1` -- the **screenshot lane** (#288), a sibling of
-  `verify-in-sandbox.ps1` with a different job: it photographs the **current
-  working tree** (staged as a `git archive` `src.zip`), not the published
-  release. It is not wired into `run-sandbox.ps1`: point a gitignored
+  `verify-in-sandbox.ps1` with a different job: it photographs the app from the
+  current checkout (staged as a `git archive` `src.zip`, unpacked without
+  `setup.ps1`). It is not wired into `run-sandbox.ps1`: point a gitignored
   `*.local.wsb` at it, then drive it through its command-file loop
   (`cmd\NNN.txt` -> `NNN.done`: `shot`, `hotkey`, `click`, `relaunch`, ...) so a
   retake costs seconds, not a boot. The run recipe lives in the script header;
@@ -78,36 +78,35 @@ launcher's preflight refuses to start the run (exit 1), and the driver reports
 window and *does* register its hotkeys, but it has no engine -- so the self-test
 lane, the part that separates `PASS` from `PARTIAL`, could never be exercised.
 **Never commit `temp.env`** -- it is a real key. The repo `.gitignore` excludes it
-(and the per-run `out-<timestamp>/` folders, the throwaway `setup.ps1` / `setup.bat`
-copies below, and any `*.local.wsb`); keep it out of any commit regardless.
+(and the per-run `out-<timestamp>/` folders, the `setup.ps1` / `thoughtborne.zip`
+copies a `local` run makes, and any `*.local.wsb`); keep it out of any commit
+regardless.
 
 ## Run it
 
 1. Put a `temp.env` here (see above).
-2. For a `local` run, copy the installer into this folder first: `setup.ps1` from
-   the repo root is **required** -- the mapped folder is all the sandbox sees, and
-   the driver runs the `setup.ps1` it finds here. (A `setup.bat` copy only makes the
-   double-click wrapper available for a hands-on try inside the sandbox -- no lane of
-   the harness runs it.) Both are gitignored here as throwaway copies; the canonical
-   ones live in the repo root. A `oneliner` run skips this step -- it fetches the
-   published `setup.ps1` from the release URL.
+2. For a `local` run, commit what you want to test (no push needed) and build it in
+   the repo root: `bash build-release-zip.sh --dev`. The launcher copies that build in
+   on every run and refuses one made from any other commit. A `oneliner` run skips
+   this step.
 3. Run `run-sandbox.ps1` -- from the host, or from WSL via `powershell.exe ... -File`:
 
    ```
    powershell.exe -NoProfile -ExecutionPolicy Bypass \
-     -File "$(wslpath -w sandbox/run-sandbox.ps1)" -Mode oneliner -Version v1.1.0-rc
+     -File "$(wslpath -w sandbox/run-sandbox.ps1)"
    ```
 
-   It generates the run config, launches the throwaway sandbox, and polls for a new
-   `out-<timestamp>\` folder here: `RESULT.txt`, the captured `thoughtborne.log`, the
-   screenshots, `ENV.txt` (what the sandbox image offered -- PowerShell version and
+   Without switches this is a `local` run. For a published release append
+   `-Mode oneliner`, and `-Version v1.1.0-rc` to name the release; without `-Version`
+   it is the `latest` alias, which GitHub resolves to the newest non-prerelease (a tag
+   that is not Latest has to be named).
+
+   The launcher generates the run config, starts the throwaway sandbox, and polls for
+   a new `out-<timestamp>\` folder here: `RESULT.txt`, the captured `thoughtborne.log`,
+   the screenshots, `ENV.txt` (what the sandbox image offered -- PowerShell version and
    language mode, whether it carries Notepad and the C# compiler, which injection
-   route bound) and `HOST.txt` (the host-side run record). `-Mode local` (the
-   default) tests the copied-in `setup.ps1`; `-Version` names the release the code
-   ZIP -- and in `oneliner` mode the installer script -- is fetched from, empty
-   meaning the `latest` alias, which GitHub resolves to the newest non-prerelease
-   (a tag that is not Latest has to be named). The verdict is a file, so an agent
-   driving this from WSL never blocks on the sandbox-desktop GUI.
+   route bound) and `HOST.txt` (the host-side run record). The verdict is a file, so an
+   agent driving this from WSL never blocks on the sandbox-desktop GUI.
 
 Expected during a successful run: after `uv sync`, `setup.ps1` creates **one**
 Start-menu shortcut and **starts the tool itself** (its #223/D-014 hand-off). Because
@@ -120,11 +119,10 @@ console on screen.
 
 `run-sandbox.ps1 -Mode` (threaded through to `verify-in-sandbox.ps1`):
 
-- `local` (default) -- runs the `setup.ps1` copied in via the mapped folder, so a
-  work-in-progress installer can be tested before it is published. **Caveat:** that
-  script still fetches the code ZIP from the release URL, so a `local` run needs the
-  published `thoughtborne.zip`, and the code it installs is the released one, not
-  this checkout.
+- `local` (default) -- installs this checkout's current commit before it is
+  published: the dev build from `dist/dev/`, through the real setup
+  (`setup.ps1 -Zip`, #306, #307). The installer comes out of the same ZIP as the
+  code. Uncommitted changes are not in it.
 - `oneliner` -- fetches and runs the *published* `setup.ps1` from the release
   `latest/download` URL (or the `-Version` tag's URL): the real end-user path.
   Needs a published release.
@@ -149,21 +147,25 @@ its own exit code:
   lane cannot run. The launcher's preflight normally refuses before the sandbox even
   starts, so this verdict means the driver itself found no key.
 
-The detail line also carries two **reported-only** items that never change the
-verdict: `injection-route=` (which key-injection mechanism carried the run, or
-`none`) and `settings=` (the settings-window lane below).
+On `PASS` and `PARTIAL` the detail line names the installed version, read from the
+installation itself; after a `local` run that is `X.Y.Z+dev.<sha>`. It also carries
+two **reported-only** items that never change the verdict: `injection-route=` (which
+key-injection mechanism carried the run, or `none`) and `settings=` (the
+settings-window lane below).
 
 Three host-side exit codes are not verdicts:
 
 - **6** -- the sandbox never came up. `-BootTimeoutSec` (default 300 s) is a
   *fail-fast* window, not a kill deadline: when it expires the launcher looks for a
-  running sandbox, and only if there is none does the run end right there -- the
-  `.wsb` was rejected, which Windows reports as a GUI dialog an automated run never
-  sees. If a sandbox **is** alive, the launcher says so and keeps waiting for the
-  driver's `out-*` folder up to the run's whole budget (boot + result), because the
-  `.wsb`'s own mapped-folder wait can take ~180 s before the driver runs at all; only
-  then does it give up with 6, pointing at the LogonCommand or the mapped folder. A
-  slow sandbox is never stopped mid-run.
+  running sandbox -- a new id in `wsb list`, asked twice ten seconds apart, or on a
+  machine without `wsb.exe` a `WindowsSandbox*` process. If there is none, the run
+  ends right there: the Sandbox app hung or rejected the `.wsb`, which Windows reports
+  only as a dialog an automated run never sees. The `NO BOOT` message names the way
+  out; when `wsb list` hangs too, it takes about seven minutes to get there. If a
+  sandbox **is** alive, the launcher says so and keeps waiting for the driver's
+  `out-*` folder up to the run's whole budget (boot + result), because the `.wsb`'s
+  own mapped-folder wait can take ~180 s before the driver runs at all; only then does
+  it give up with 6, pointing at the LogonCommand or the mapped folder.
 - **4** -- it booted, but no verdict landed within `-ResultTimeoutSec` (default
   900 s -- a first run does a real `uv sync` with a ~22 MB Python download inside
   the install call). Inspect the newest `out-*` folder.
@@ -171,9 +173,10 @@ Three host-side exit codes are not verdicts:
   above, or the launcher itself errored out (it says `LAUNCHER ERROR:` and records
   `verdict=LAUNCHER-ERROR` in `HOST.txt`, so the run record and the exit code agree).
 
-A preflight refusal -- no Windows Sandbox, no `temp.env`, `-Mode local` without a
-`setup.ps1` copy -- also exits 1, but before anything starts: it prints an `ERROR:`
-line and produces no sandbox, no `out-*` folder and no `RESULT.txt`.
+A preflight refusal -- no Windows Sandbox, no `temp.env`, `-Mode local` with a missing
+or outdated dev build or together with `-Version` -- also exits 1, but before anything
+starts: it prints an `ERROR:` line and produces no sandbox, no `out-*` folder and no
+`RESULT.txt`.
 
 On every path after the launch the launcher **stops the sandbox it started** and
 leaves a `HOST.txt` run record beside the verdict. Pass `-KeepSandbox` to keep the
@@ -202,12 +205,16 @@ means install + hotkeys + transcribed self-test.
 A `PASS` is one clean first install into a throwaway image, driven as far as a
 transcribing self-test. What that leaves open:
 
+- **The release download, in a `local` run.** Installer and ZIP come from the mapped
+  folder, so neither the `irm | iex` one-liner nor `setup.ps1`'s own ZIP download
+  runs, and a broken download still ends in `PASS`. `-Mode oneliner` covers both,
+  against a published release or pre-release (name a pre-release with `-Version`).
 - **Defender / AMSI and Edge SmartScreen fidelity.** Windows Sandbox does not
   reproduce the host's Defender real-time scanning, and nothing here meets Edge's
-  "not commonly downloaded" gating: the installer arrives through `irm` or the
-  mapped folder and the code ZIP through a `WebClient` download, so no browser is
-  ever in the path. Whether the install path stays clean under real Defender / AMSI
-  and SmartScreen is a real-box / VM check.
+  "not commonly downloaded" gating: installer and code ZIP arrive through `irm` and
+  a `WebClient` download, or through the mapped folder, so no browser is ever in the
+  path. Whether the install path stays clean under real Defender / AMSI and
+  SmartScreen is a real-box / VM check.
 - **Every install lane but the first one.** Each run installs once into a fresh
   image, over a directory holding nothing but the pre-placed key -- so installing
   *over* an existing Thoughtborne never happens (neither the in-place update, D-007,

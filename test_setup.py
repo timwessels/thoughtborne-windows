@@ -378,12 +378,13 @@ def test_inplace_wrapper_protected():
 
 def test_gitignore_covers_sandbox_secrets():
     # The sandbox harness writes a real-key temp.env and per-run out-*/ folders into
-    # the tracked sandbox/ dir, and a `local` run drops throwaway setup.ps1/.bat
-    # copies there. None are caught by the plain `.env` / `*.log` rules, so a stray
+    # the tracked sandbox/ dir, and a `local` run drops the dev build's setup.ps1 and
+    # ZIP there. None are caught by the plain `.env` / `*.log` rules, so a stray
     # `git add -A` would stage the key unless pinned here (#76 finding 1).
     gi = (REPO / ".gitignore").read_text(encoding="utf-8")
     for pat in ("sandbox/temp.env", "sandbox/out-*", "sandbox/setup.ps1",
-                "sandbox/setup.bat", "sandbox/*.local.wsb"):
+                "sandbox/setup.bat", "sandbox/thoughtborne.zip",
+                "sandbox/*.local.wsb"):
         assert pat in gi, f".gitignore is missing {pat!r} -- a sandbox artifact could be committed"
 
 
@@ -488,6 +489,40 @@ def test_verify_threads_version():
     text = read_text(VERIFY)
     assert "THOUGHTBORNE_VERSION" in text, "driver never sets THOUGHTBORNE_VERSION"
     assert "releases/download/" in text, "driver builds no versioned release URL"
+
+
+def test_launcher_local_refuses_other_states():
+    # #307: a PASS must never stand for another state than the current commit. Before
+    # anything starts, `local` refuses -Version (it would be ignored) and a dev build
+    # whose stamp is not the commit HEAD's reflog ends on, and it takes the installer
+    # out of the very ZIP it checked.
+    code = "\n".join(ps_code_lines(LAUNCHER))
+    block = code[code.index("if ($Mode -eq 'local') {"):code.index("Start-Process -FilePath $sandboxExe")]
+    assert re.search(r"if \(\$Version\) \{[^}]*\bexit 1\b", block), \
+        "local mode does not refuse -Version -- the run would test the dev build under a release's name"
+    assert re.search(r'if \(\$devVersion -notlike "\*\+dev\.\$head"\) \{[^}]*\bexit 1\b', block), \
+        "local mode does not refuse a dev build of another commit"
+    head = re.search(r"'\.git\\logs\\HEAD'\) -Tail 1 .*\n.*\$headLine -match '([^']+)'", block)
+    assert head and re.findall(head[1], "1111111aaa 2222222bbb Name") == ["2222222"], \
+        "the current commit is no longer the new id (the second one) on the last line of HEAD's reflog"
+    assert "OpenRead($localZip)" in block and "$archive.GetEntry('setup.ps1')" in block, \
+        "setup.ps1 does not come out of the checked ZIP -- installer and code could be from two builds"
+
+
+def test_verify_local_installs_dev_build():
+    # #307: without -Zip, setup.ps1 is a normal release install by design, so a lost
+    # argument would grade the published code as if it were this checkout. And the
+    # verdict names the version it reads back from the installation.
+    lines = ps_code_lines(VERIFY)
+    runs = [ln for ln in lines if "-File $localSetup" in ln]
+    assert len(runs) == 1 and "-Zip (Join-Path $Share 'thoughtborne.zip')" in runs[0], \
+        f"the driver's local mode does not hand setup.ps1 the dev build's ZIP: {runs}"
+    assert any("$pyproject = " in ln and "$InstallDir 'pyproject.toml'" in ln for ln in lines), \
+        "the driver no longer reads the version back from the installation"
+    for verdict in ("PASS", "PARTIAL"):
+        ends = [ln for ln in lines if f"Write-Result '{verdict}'" in ln]
+        assert ends and all("installed $installed to" in ln for ln in ends), \
+            f"the {verdict} detail does not name the installed version: {ends}"
 
 
 # ======================================================================
@@ -618,13 +653,25 @@ def test_launcher_boot_probe():
         assert not re.search(r"vmwp|vmmem", line, re.I), \
             f"the launcher keys on a Hyper-V worker process: {line.strip()!r} -- WSL2 keeps those alive, so the probe would always claim the sandbox booted"
 
+    # And where wsb.exe exists, the process names prove nothing either (#307): the
+    # launcher's own `wsb list` starts a WindowsSandboxServer. They may only be asked
+    # in the else branch; the id query before it runs a second time before giving up.
+    code = "\n".join(ps_code_lines(LAUNCHER))
+    probe = re.search(r"if \(Get-Command 'wsb\.exe'[^\n]*\) \{\n(.*?)\n        \} else \{\n(.*?)\n        \}",
+                      code, re.S)
+    assert probe, "the boot probe no longer tells a box with wsb.exe from one without"
+    # Two mentions in the whole script: the definition and that one call.
+    assert code.count("Get-SandboxProcesses") == 2 and "Get-SandboxProcesses" in probe.group(2), \
+        "the boot probe counts WindowsSandbox* processes although wsb.exe exists -- a failed start would read as a slow one"
+    assert probe.group(1).count("Get-SandboxIds") == 2 and "Start-Sleep" in probe.group(1), \
+        "one failed `wsb list` is enough for NO BOOT -- the cleanup could then stop a healthy sandbox"
+
     # ...and the other half: the boot window is a FAIL-FAST window, never a kill
     # deadline. The .wsb's own mapped-folder wait can eat most of it before the driver
     # gets to run, so a single-stage probe that stops the VM when the window expires
     # would behead healthy slow runs. Two stages: exit 6 straight away when nothing is
     # alive, otherwise a second wait on the same out-* signal bounded by the run's
     # overall budget, and only then exit 6.
-    code = "\n".join(ps_code_lines(LAUNCHER))
     assert re.search(r"\$bootGraceDeadline\s*=\s*\$startedAt\.AddSeconds\(\s*\$BootTimeoutSec\s*\+\s*\$ResultTimeoutSec\s*\)", code), \
         "the launcher has no grace deadline derived from both timeouts -- the wait after a slow boot has nothing to bound it"
     grace = code.find("while ((Get-Date) -lt $bootGraceDeadline)")
@@ -1235,6 +1282,8 @@ CASES = [
     test_sandbox_scripts_ascii,
     test_sandbox_launcher_present_and_safe,
     test_verify_threads_version,
+    test_launcher_local_refuses_other_states,
+    test_verify_local_installs_dev_build,
     test_wsb_clipboard_disabled,
     test_verify_injection_is_compiler_free,
     test_verify_notepad_is_optional,

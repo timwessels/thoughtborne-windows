@@ -7,13 +7,14 @@
 # disposable sandbox, never against the maintainer's own Windows account.
 #
 # What it does:
-#   1) preflight (Windows Sandbox present? throwaway key present? local setup?)
+#   1) preflight (Windows Sandbox present? throwaway key present? 'local': is the
+#      dev build the current commit?)
 #   2) copy the portable .wsb template to %TEMP%, filling the real host path in
 #      and appending -Mode/-Version to the LogonCommand
 #   3) launch the sandbox by CLI (async -- the sandbox desktop stays open)
 #   4) wait for evidence that it actually came up, and say so clearly if nothing
 #      ever ran (#191) instead of sitting out the full result timeout -- while a
-#      sandbox that is merely slow is waited out, never stopped
+#      sandbox that is up but slow is waited out
 #   5) poll the mapped folder for the newest out-*/RESULT.txt and print it
 #   6) stop the sandbox this run started, and write a HOST.txt run record
 #
@@ -27,18 +28,17 @@
 # within the timeout, 5 no usable verdict (an unrecognized RESULT.txt line, or the
 # launcher itself erroring out), 6 the sandbox never came up (#191 -- distinct from
 # 4 on purpose: 4 means the run was alive and slow or stuck, 6 means nothing ever
-# ran). 6 is reached only when the boot window expires with no sandbox alive at
-# all, or when one IS alive but never produces the driver's out-* folder within the
-# run's whole budget -- a slow boot is waited out, never beheaded. PARTIAL is
+# ran). 6 is reached only when the boot window expires with no sign of a sandbox,
+# or when one IS alive but never produces the driver's out-* folder within the
+# run's whole budget -- a sandbox that shows itself is waited out. PARTIAL is
 # non-zero on purpose so a bare exit-code check never waves through a run whose
 # self-test could not be confirmed.
 #
 # ASCII-only by house style (matches the rest of the harness).
 
 param(
-    # 'local'    -> the sandbox runs the setup.ps1 copied into this folder (WIP-script
-    #               testing; needs sandbox\setup.ps1 present -- the code ZIP still
-    #               comes from the published release).
+    # 'local'    -> the sandbox installs this checkout's current commit, from the dev
+    #               build `build-release-zip.sh --dev` left in dist\dev (#307).
     # 'oneliner' -> the sandbox fetches and runs the published setup.ps1 (the real
     #               end-user path; needs a published release carrying the assets).
     [ValidateSet('local', 'oneliner')]
@@ -46,7 +46,7 @@ param(
 
     # Full release tag incl. the leading 'v' (e.g. v1.1.0-rc). Empty => 'latest'.
     # Threaded into the sandbox so a pre-release can be verified without moving the
-    # latest/ alias (respects D-006).
+    # latest/ alias (respects D-006). Only with -Mode oneliner.
     [string]$Version = '',
 
     # Overall host-side wait for RESULT.txt. Generous by default: the first run
@@ -81,8 +81,8 @@ function Get-NewOutDirs {
 }
 
 function Get-SandboxIds {
-    # Store-app CLI. Absent on a classic-only box -> fail open with an empty list:
-    # this is diagnostic colour and cleanup scoping, never a verdict input.
+    # Store-app CLI. Absent on a classic-only box, or failing -> an empty list. A new
+    # id is the boot probe's sign of life and scopes the cleanup.
     $wsb = Get-Command 'wsb.exe' -ErrorAction SilentlyContinue
     if (-not $wsb) { return @() }
     try {
@@ -98,6 +98,8 @@ function Get-SandboxProcesses {
     # ONLY the WindowsSandbox* names. Never vmwp/vmmem: WSL2 runs on the same
     # Hyper-V worker process, so those are present on this box with no sandbox at all
     # (verified 2026-08-27) and a probe keyed on them would always claim "booted".
+    # Only for a box without wsb.exe: where it exists, `wsb list` alone starts a
+    # WindowsSandboxServer, and that one outlives a failed start (#307).
     @(Get-Process -ErrorAction SilentlyContinue |
       Where-Object { $_.Name -like 'WindowsSandbox*' } |
       Select-Object -ExpandProperty Name -Unique)
@@ -111,7 +113,7 @@ function Test-HostLocked {
     [bool](Get-Process 'LogonUI' -ErrorAction SilentlyContinue)
 }
 
-# --- 1) Preflight (fail fast, clear messages, no side effects) --------------
+# --- 1) Preflight (fail fast, clear messages, nothing is started yet) -------
 
 # Windows Sandbox present? (Win11 Pro/Enterprise + the feature enabled.)
 $sandboxExe = Join-Path $env:SystemRoot 'System32\WindowsSandbox.exe'
@@ -140,14 +142,43 @@ if (-not (Test-Path -LiteralPath $keyFile)) {
     exit 1
 }
 
-# 'local' mode: the sandbox sees only the mapped folder, so the installer copy
-# must be here. 'oneliner' fetches the published script instead.
+# 'local' mode: hand the sandbox the dev build, and only if it is the current commit
+# (#307). The sandbox sees nothing but the mapped folder, so the ZIP is copied here
+# fresh on every run. setup.ps1 comes out of that same ZIP, so installer and code
+# cannot be from two builds.
 if ($Mode -eq 'local') {
-    $localSetup = Join-Path $here 'setup.ps1'
-    if (-not (Test-Path -LiteralPath $localSetup)) {
-        Write-Host "ERROR: -Mode local needs a setup.ps1 copy in $here (the mapped folder is all the sandbox sees). Copy the repo-root setup.ps1 here, or use -Mode oneliner against a published release."
+    if ($Version) {
+        Write-Host "ERROR: -Version picks a published release, but -Mode local (the default) installs the dev build of the current commit. Add -Mode oneliner to test $Version, or drop -Version."
         exit 1
     }
+    $repo = Split-Path -Parent $here
+    $devZip = Join-Path $repo 'dist\dev\thoughtborne.zip'
+    if (-not (Test-Path -LiteralPath $devZip)) {
+        Write-Host "ERROR: no dev build at $devZip. Run 'bash build-release-zip.sh --dev' in the repo root, then start again."
+        exit 1
+    }
+    $localZip = Join-Path $here 'thoughtborne.zip'
+    Copy-Item -LiteralPath $devZip -Destination $localZip -Force
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($localZip)
+    try {
+        $reader = New-Object System.IO.StreamReader($archive.GetEntry('pyproject.toml').Open())
+        $devVersion = if ($reader.ReadToEnd() -match '(?m)^\s*version\s*=\s*"([^"]+)"') { $matches[1] } else { 'unversioned' }
+        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry('setup.ps1'), (Join-Path $here 'setup.ps1'), $true)
+    } finally {
+        $archive.Dispose()
+    }
+
+    # The reflog's last line is "<old id> <new id> ...", and Git appends to it whenever
+    # HEAD moves -- so the current commit is one read away, without Git on Windows.
+    $headLine = Get-Content -LiteralPath (Join-Path $repo '.git\logs\HEAD') -Tail 1 -ErrorAction SilentlyContinue
+    $head = if ($headLine -match '^\w+ (\w{7})') { $matches[1] } else { 'unknown' }
+    if ($devVersion -notlike "*+dev.$head") {
+        Write-Host "ERROR: the dev build in dist\dev is $devVersion, but the current commit is $head. Run 'bash build-release-zip.sh --dev' in the repo root, then start again."
+        exit 1
+    }
+    Write-Host "Dev build $devVersion is the current commit. Uncommitted changes are not in it."
 }
 
 # --- 2) Generate the run .wsb in %TEMP% -------------------------------------
@@ -187,7 +218,7 @@ $startedAt = Get-Date
 # The `" ... `" is PowerShell backtick-escaping, so the string physically carries the
 # quotes; they are harmless for space-free paths (WindowsSandbox.exe strips them).
 Start-Process -FilePath $sandboxExe -ArgumentList "`"$runWsb`""
-$verLabel = if ($Version) { $Version } else { 'latest' }
+$verLabel = if ($Mode -eq 'local') { $devVersion } elseif ($Version) { $Version } else { 'latest' }
 Write-Host "Windows Sandbox launched (mode=$Mode, version=$verLabel)."
 Write-Host "Generated config: $runWsb"
 
@@ -224,19 +255,27 @@ try {
     if ($booted) {
         Write-Host "Sandbox is up (the driver created its out-* folder)."
     } else {
-        # The process/id lists decide only whether to KEEP WAITING, never to stop:
-        # a false negative here lands on the old fail-fast behaviour, a false
-        # positive costs wall time and nothing else. The out-folder probe stays the
-        # only thing that says "booted", so neither can kill a healthy run.
-        $procs = Get-SandboxProcesses
-        $ids = @(Get-SandboxIds | Where-Object { $preIds -notcontains $_ })
+        # Is a sandbox alive at all? Where wsb.exe exists, only a new id counts. A
+        # false yes costs wall time and nothing else. A false no ends the run, and the
+        # cleanup below then stops the sandbox if its own query finds it -- so one
+        # failed `wsb list` is not enough, it has to come up empty twice.
+        $ids = @()
+        $procs = @()
+        if (Get-Command 'wsb.exe' -ErrorAction SilentlyContinue) {
+            $ids = @(Get-SandboxIds | Where-Object { $preIds -notcontains $_ })
+            if ($ids.Count -eq 0) {
+                Start-Sleep -Seconds 10
+                $ids = @(Get-SandboxIds | Where-Object { $preIds -notcontains $_ })
+            }
+        } else {
+            $procs = @(Get-SandboxProcesses)
+        }
         Write-Host ""
         if ($procs.Count -eq 0 -and $ids.Count -eq 0) {
-            Write-Host "NO BOOT: nothing is running $BootTimeoutSec s after the launch. WindowsSandbox.exe returned but no sandbox came up -- a rejected .wsb config is reported only as a GUI dialog an automated run never sees. Check $runWsb (well-formed XML? valid element values?) and try launching it by hand once."
+            Write-Host "NO BOOT: no sandbox came up within $BootTimeoutSec s of the launch. Windows reports that only as a dialog on the desktop, which an automated run never sees. Either the Sandbox app hangs ('wsb list' then fails after about 30 s instead of answering within a second): end every WindowsSandbox* process, open Windows Sandbox once by hand, close it, and run this again. Or it rejected the config: check $runWsb (well-formed XML? valid element values?)."
             $exitCode = 6
         } else {
-            $who = $procs -join ', '
-            if ($ids.Count -gt 0) { $who += '; id ' + ($ids -join ', ') }
+            $who = if ($ids.Count -gt 0) { 'id ' + ($ids -join ', ') } else { $procs -join ', ' }
             $graceSec = [int]($bootGraceDeadline - (Get-Date)).TotalSeconds
             Write-Host "SLOW BOOT: a sandbox IS running ($who) but the driver has not created an out-* folder in $here within $BootTimeoutSec s. That is not a verdict -- the .wsb waits for the mapped folder to mount before it runs anything -- so this run keeps waiting up to $graceSec s more instead of stopping a sandbox that may still be working."
             while ((Get-Date) -lt $bootGraceDeadline) {

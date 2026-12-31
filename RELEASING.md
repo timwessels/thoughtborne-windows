@@ -66,7 +66,13 @@ git commit -m "Release vX.Y.Z (#145)"
 git push
 ```
 
-### 2. Tag the release commit and push the tag
+### 2. Check the install in the sandbox, then tag and push the tag
+
+Run the sandbox check on the release commit first: `bash build-release-zip.sh --dev`,
+then `sandbox/run-sandbox.ps1` without switches. `PASS` means that this commit
+installs, starts and transcribes on a clean Windows. It matters most when the
+installer, the launcher or the dependencies changed. How to run it and what to do
+about any other result is in [`sandbox/README.md`](sandbox/README.md).
 
 ```bash
 git tag -a vX.Y.Z -m "Thoughtborne X.Y.Z"
@@ -94,18 +100,18 @@ git show vX.Y.Z:setup.ps1 > dist/setup.ps1
 
 Do not proceed to step 4 unless the verification passes.
 
-**Not part of the ritual —** `bash build-release-zip.sh --dev [ref]` builds the
+**The `--dev` build from step 2 —** `bash build-release-zip.sh --dev [ref]` builds the
 same ZIP and then stamps `<version>+dev.<short sha of the ref's commit>` into the
 `pyproject.toml` and `uv.lock` inside it, writing both assets to `dist/dev/` so a
 test build can never sit where step 4 uploads from. It answers "what does the next
-version's install actually look like" without a tag: run the install command the
-build prints (`setup.ps1 -Zip <built zip>` via `-File` — one literal line that
-works in PowerShell, CMD and a WSL shell alike; the `THOUGHTBORNE_ZIP` env lane
-still exists, #322), and the installed copy reports
-`vX.Y.Z+dev.<sha>` wherever it reports a version (D-021) — the console masthead
-excepted when the stamped number outgrows it (step 1), which the build warns
-about. A `--dev` build is a test build, never a release asset, and is never
-published (#306).
+version's install actually look like" without a tag, in the sandbox or on a real
+machine. For a real machine, run the install command the build prints
+(`setup.ps1 -Zip <built zip>` via `-File` — one literal line that works in
+PowerShell, CMD and a WSL shell alike; the `THOUGHTBORNE_ZIP` env lane still
+exists, #322), and the installed copy reports `vX.Y.Z+dev.<sha>` wherever it
+reports a version (D-021) — the console masthead excepted when the stamped number
+outgrows it (step 1), which the build warns about. A `--dev` build is a test
+build, never a release asset, and is never published (#306).
 
 ### 4. Create the GitHub release with both assets
 
@@ -169,8 +175,8 @@ unchanged — with step 4 deliberately different (first executed for v1.2.0rc2,
   expect a `200` and a size near the built ZIP (about 1.1 MB as of v1.1.0). A
   `404` means the
   release was published as a pre-release (see step 4) or the asset name drifted.
-  The full end-to-end install on a fresh machine is #76's acceptance, not this
-  checklist's.
+  The sandbox check of step 2 can repeat the install with the published assets
+  (`-Mode oneliner`).
 
 ## Follow-ups
 

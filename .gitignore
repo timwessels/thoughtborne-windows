@@ -82,12 +82,14 @@ _werkbank/
 # Windows-Sandbox install harness (#76). temp.env holds a REAL throwaway API key
 # and each run writes an out-<timestamp>/ folder -- neither is caught by the plain
 # `.env` / `*.log` rules above, so pin them here (a stray `git add -A` must never
-# stage the key). setup.ps1 / setup.bat below are throwaway copies for a `local`
-# run (see sandbox/README.md); the canonical ones live in the repo root.
+# stage the key). setup.ps1 / thoughtborne.zip below are what a `local` run copies
+# in from the dev build (see sandbox/README.md), setup.bat an optional hand copy;
+# the canonical scripts live in the repo root.
 sandbox/temp.env
 sandbox/out-*/
 sandbox/setup.ps1
 sandbox/setup.bat
+sandbox/thoughtborne.zip
 sandbox/*.local.wsb
 
 # User personalization (Soniox context terms etc.)

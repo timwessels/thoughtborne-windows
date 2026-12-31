@@ -99,6 +99,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rid of the excerpts in them, exit the tool, close its settings window and delete
   `thoughtborne.log` and its numbered copies (`thoughtborne.log.1` and so on). See D-036
   (#170, #42).
+- **The pre-release sandbox check tests the current commit and reports a failed start
+  sooner.** Without switches it used to install a hand-copied installer together with the
+  code of the last release. Now it installs the dev build of the current commit through
+  the real setup, refuses a missing or outdated build, and names the version it
+  installed. When Windows Sandbox does not start, the check says so after five to seven
+  minutes instead of twenty and names a way out. Maintainer tooling, nothing changes in
+  the tool itself (#307).
 
 ### Removed
 
