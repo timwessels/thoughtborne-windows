@@ -31,9 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   seconds of recording have brought no sound at all, or when the recording ends because
   the microphone is lost. The console says the same and what to do. Once a recording has
   brought any sound, silence no longer counts, so muting the microphone in the middle of
-  a dictation stays quiet. To switch the tones off, put
-  `"sounds": {"microphone_alarm": false}` into `personal_settings.json`. The old check
-  for exact digital silence, which never fired, is gone. See D-035 (#119).
+  a dictation stays quiet. The tones can be switched off in the settings app, on the
+  *Startup & windows* tab. The old check for exact digital silence, which never fired, is
+  gone. See D-035 (#119).
 - **The test ladder now follows a dictation all the way, from the microphone to the
   inserted text (#28).** Until now every station was tested on its own, so a mistake
   between two of them went unnoticed. The new driver, `test_dictation_path.py`, also
@@ -50,9 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   address that says what is new and how to update. The tool downloads and installs
   nothing, takes only a version number from the answer, and never waits for it. The
   request carries no key and nothing about your use; as with any web request, GitHub sees
-  your IP address. To switch it off, set `check` to `false` in the `updates` block of
-  `personal_settings.json`; the READMEs show the steps. Versions up to 1.3.0 do not have
-  the notice. See D-037 (#136).
+  your IP address. The check can be switched off in the settings app, on the *Startup &
+  windows* tab. Versions up to 1.3.0 do not have the notice. See D-037 (#136).
 
 ### Changed
 

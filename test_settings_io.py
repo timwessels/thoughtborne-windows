@@ -198,8 +198,11 @@ What is covered:
     no flag -> the plain dialog; the shared key-presence predicate and the read_env
     seam (a readable keyed .env -> plain, an ANSI .env -> wizard, the same way the
     window's own key fields come up empty over one).
+  - the plain on/off switches (config.SWITCHES, D-035/D-037): per file state -- absent,
+    null, stored, spelled out, wrongly typed, a broken file -- what the window shows,
+    what a save writes, and whether it owes a backup.
   - the Machine Room reset (#282, D-020): the one forced write -- via the D-026
-    backup lane since #263 -- that puts the four app-managed keys back to the
+    backup lane since #263 -- that puts the app-managed keys back to the
     shipped state: over a dirty-but-valid file (every hand-written block,
     `_comment` and parked `_` hotkey key preserved, order included, an unknown
     block among them, and NO backup -- valid values a reset changes are
@@ -3129,7 +3132,7 @@ def check_ptt_toggle(tmp):
 def check_reset_defaults(tmp):
     """The write contract behind the Machine Room reset (#282, D-020): the one
     write_personal_settings call _reset_to_defaults makes, over the files it will
-    realistically meet. Both halves of the promise need proving -- that the four
+    realistically meet. Both halves of the promise need proving -- that the
     managed keys really land at their shipped values, and that nothing else in the
     file moves -- and the second half is the one a user notices."""
     # Exactly the call _reset_to_defaults makes (test_settings_visibility's
@@ -3140,7 +3143,7 @@ def check_reset_defaults(tmp):
     # handed in as "en", and the checks below hold that the value handed in lands.
     RESET = dict(hotkeys_effective=config.DEFAULT_HOTKEYS,
                  default_api=sio.REMOVE_API_PIN, example_path=EXAMPLE_PS,
-                 ui_language="en", ptt_enabled=False)
+                 ui_language="en", ptt_enabled=False, switches=config.SWITCHES)
 
     # (a) The realistically dirty file: every managed block carries a non-default
     # value, every hand-written one carries something worth keeping -- including an
@@ -3200,7 +3203,9 @@ def check_reset_defaults(tmp):
           f"(D-020): {data.get('push_to_talk')}")
     # The unmanaged half, compared as SERIALIZED json so a reordering fails too -- a
     # bare == would not notice one, and the user reads this file.
-    for key in ("_comment", "vocabulary", "soniox_endpointing", "updates", "experimental"):
+    check(data.get("updates") == {"_comment": "no request to GitHub", "check": True},
+          f"reset-dirty: the release check is not back on: {data.get('updates')}")
+    for key in ("_comment", "vocabulary", "soniox_endpointing", "experimental"):
         check(json.dumps(data.get(key), indent=2, ensure_ascii=False)
               == json.dumps(dirty[key], indent=2, ensure_ascii=False),
               f"reset-dirty: the reset changed the hand-written {key!r} -- the reset "
@@ -3230,8 +3235,8 @@ def check_reset_defaults(tmp):
     check(bak is not None and bak.read_bytes() == invalid_before,
           "reset-invalid: clearing hand-typed invalid values owed a backup with "
           "the old bytes byte-exact (D-026) -- the reset is what discards them")
-    check(len(losses) == 2,
-          f"reset-invalid: expected the two invalid entries as losses: {losses}")
+    check(len(losses) == 3,
+          f"reset-invalid: expected the three invalid entries as losses: {losses}")
     bak.unlink()
     data, _ = sio.read_personal_settings(p)
     check("api" not in data.get("defaults", {}),
@@ -3242,9 +3247,8 @@ def check_reset_defaults(tmp):
           f"{data.get('push_to_talk')}")
     check(data.get("vocabulary", {}).get("terms") == ["keepme"],
           "reset-invalid: the vocabulary was clobbered")
-    # Wrongly typed, but it counts as off (D-037), and the window does not show the block.
-    check(data.get("updates") is False,
-          f"reset-invalid: a hand-written opt-out was lost: {data.get('updates')!r}")
+    check(data.get("updates", {}).get("check", True) is True,
+          f"reset-invalid: the release check is not back on: {data.get('updates')!r}")
 
     # (c) No file at all: the reset writes the canonical all-defaults file, self-
     # documenting through the example's _comment leads -- and WITHOUT the example's
@@ -3261,8 +3265,10 @@ def check_reset_defaults(tmp):
           f"{data.get('vocabulary')}")
     check("api" not in data.get("defaults", {}) and data.get("ui", {}).get("language") == "en"
           and data.get("push_to_talk", {}).get("enabled") is False
-          and not [k for k in data.get("hotkeys", {}) if not k.startswith("_")],
-          f"reset-fresh: the four managed facts are not all at their shipped value: {data}")
+          and not [k for k in data.get("hotkeys", {}) if not k.startswith("_")]
+          and "sounds" not in data and "updates" not in data,
+          f"reset-fresh: a managed setting is not at its shipped value, or a switch's is "
+          f"spelled out: {data}")
 
     # (d) Idempotence -- the honest form of the issue's "byte-for-byte unchanged".
     # write_personal_settings re-serializes the whole file, so a hand-formatted one
@@ -3287,6 +3293,51 @@ def check_reset_defaults(tmp):
     check(env.read_bytes() == env_before,
           "reset-env: the settings write reached the .env -- the keys are the user's "
           "data and the reset must never write them (D-011, D-020)")
+
+
+def check_switches(tmp):
+    """config.SWITCHES from the file to the window and back (D-026): what the window
+    shows is what the tool does, and a save writes an entry only where the file says
+    something else."""
+    def shown(**off):
+        return {n: off.get(n.split(".")[1], True) for n in config.SWITCHES}
+
+    p = tmp / "ps_switches.json"
+    comment = json.loads(EXAMPLE_PS.read_text(encoding="utf-8"))["updates"]["_comment"]
+    alarm_off, check_off = shown(microphone_alarm=False), shown(check=False)
+    # label, the file, what the window shows, what is saved, a loss?, the two blocks after
+    cases = [
+        ("absent", {}, shown(), None, False, (None, None)),
+        ("null", {"sounds": None, "updates": None}, shown(), None, False, (None, None)),
+        ("stored", {"sounds": {"microphone_alarm": False}}, alarm_off, None, False,
+         ({"microphone_alarm": False}, None)),
+        ("spelled out", {"updates": {"check": True}}, shown(), None, False,
+         (None, {"check": True})),
+        ("switched off", {}, shown(), check_off, False,
+         (None, {"_comment": comment, "check": False})),
+        ("switched on", {"updates": {"_comment": "mine", "check": False, "x": 1}},
+         check_off, shown(), False, (None, {"_comment": "mine", "check": True, "x": 1})),
+        # Unreadable: the alarm stays on, the check counts as off (D-037).
+        ("quoted", {"sounds": {"microphone_alarm": "false"}, "updates": {"check": "true"}},
+         check_off, None, True, ({"microphone_alarm": True}, {"check": False})),
+        ("not a block", {"updates": False}, check_off, None, True,
+         (None, {"_comment": comment, "check": False})),
+        ("broken file", None, check_off, None, True,
+         (None, {"_comment": comment, "check": False})),
+    ]
+    for label, content, want_shown, saved, lossy, want in cases:
+        p.write_text("{ broken" if content is None else json.dumps(content),
+                     encoding="utf-8")
+        state = sio.read_switches(p)
+        check(state == want_shown, f"switches {label}: the window shows {state}")
+        bak, losses = sio.save_personal_settings(
+            p, hotkeys_effective=config.DEFAULT_HOTKEYS, default_api=None,
+            example_path=EXAMPLE_PS, switches=saved or state)
+        check(bool(bak) == bool(losses) == lossy,
+              f"switches {label}: backup {bak}, losses {losses}")
+        data = json.loads(p.read_text(encoding="utf-8"))
+        got = data.get("sounds"), data.get("updates")
+        check(got == want, f"switches {label}: saved as {got}")
 
 
 def check_reset_wiring():
@@ -4130,6 +4181,7 @@ def main():
         check_ui_language_gate(tmp)
         check_engine_pin(tmp)
         check_ptt_toggle(tmp)
+        check_switches(tmp)
         check_reset_defaults(tmp)
         check_backup_lane(tmp)
         check_save_preflight(tmp)

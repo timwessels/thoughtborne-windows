@@ -1032,7 +1032,8 @@ _personal_settings_path = SCRIPT_DIR / "personal_settings.json"
 # has to speak for the whole of it or the tool would warn about the block the
 # app writes on every language toggle (D-026: reading is identical in both
 # programs). The ladder holds this tuple against the example file and against
-# the `_settings.get(...)` reads below, so it cannot become a second truth (#327).
+# the `_settings.get(...)` reads and the SWITCHES below, so it cannot become a second
+# truth (#327).
 KNOWN_SETTINGS_BLOCKS = ("defaults", "hotkeys", "push_to_talk",
                          "soniox_endpointing", "sounds", "ui", "updates",
                          "vocabulary")
@@ -1311,25 +1312,31 @@ if isinstance(_ptt_cfg, dict):
                 f"push_to_talk.{_key} '{_v}' invalid (need a positive number); "
                 f"using {globals()[_name]}")
 
-# Microphone alarm (#119): on by default, off only with a real JSON false.
-_sounds_cfg = _settings.get("sounds", {})
-if isinstance(_sounds_cfg, dict):
-    _alarm = _sounds_cfg.get("microphone_alarm", MIC_ALARM_ENABLED)
-    if isinstance(_alarm, bool):
-        MIC_ALARM_ENABLED = _alarm
-    else:
-        IMPORT_WARNINGS.append(
-            f"sounds.microphone_alarm '{_alarm}' invalid (need a JSON boolean true/false); "
-            f"using {MIC_ALARM_ENABLED}")
+# The plain on/off settings, "<block>.<key>": the shipped value. The settings window shows
+# each as a checkbox; saving, reset and backup follow from this table (settings_io).
+SWITCHES = {
+    "sounds.microphone_alarm": MIC_ALARM_ENABLED,
+    "updates.check": UPDATE_CHECK_ENABLED,
+}
 
-# Check for a newer release (#136, D-037): a `check` that is not a boolean counts as off.
-_updates_cfg = _settings.get("updates") or {}
-_check = _updates_cfg.get("check", UPDATE_CHECK_ENABLED)
-UPDATE_CHECK_ENABLED = _check is True
-if not isinstance(_check, bool):
-    IMPORT_WARNINGS.append(
-        f"updates.check '{_check}' invalid (need a JSON boolean true/false); "
-        f"not checking for a newer release")
+
+def read_switch(settings, name):
+    """(value, warning) of one of the SWITCHES in what _load_personal_settings returned.
+    The tool and the settings window both read by it: only a JSON true or false counts.
+    Anything else gives the shipped value, except for `updates.check`, where it counts as
+    off: an opt-out must not get lost that way (D-037)."""
+    block, key = name.split(".")
+    value = (settings.get(block) or {}).get(key, SWITCHES[name])
+    if isinstance(value, bool):
+        return value, None
+    used = False if name == "updates.check" else SWITCHES[name]
+    return used, (f"{name} '{value}' invalid (need a JSON boolean true/false); "
+                  f"using {used}")
+
+
+MIC_ALARM_ENABLED, _alarm_warning = read_switch(_settings, "sounds.microphone_alarm")
+UPDATE_CHECK_ENABLED, _check_warning = read_switch(_settings, "updates.check")
+IMPORT_WARNINGS.extend(w for w in (_alarm_warning, _check_warning) if w)
 
 # Soniox endpointing override (#121): optional fine-tuning of the
 # Live-path endpoint detector, read from the same _settings dict. An

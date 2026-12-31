@@ -282,6 +282,13 @@ _EN = {
     "engine.desc.soniox": "excellent quality, slower",
     "engine.desc.groq-large": "good quality, fast, free",
     "engine.desc.groq": "decent quality, fastest, free",
+    "behavior.notices.heading": "Notices",
+    "behavior.notices.mic": "Three short tones when the microphone delivers nothing",
+    "behavior.notices.mic.note": (
+        "When the first ten seconds or so bring no sound, or when the microphone is lost."),
+    "behavior.notices.release": "Check at startup whether a newer version is out",
+    "behavior.notices.release.note": (
+        "Asks GitHub and tells you in the console. Downloads and installs nothing."),
     "behavior.autostart.heading": "Start with Windows",
     "behavior.autostart.body": (
         "To have Thoughtborne start each time you sign in to Windows: press Win+R, "
@@ -349,8 +356,8 @@ _EN = {
         "Your settings live in two files. .env holds your API keys; Thoughtborne "
         "reads them from this file and nowhere else. personal_settings.json holds "
         "everything else: hotkeys, push-to-talk, recognition vocabulary, Soniox "
-        "endpointing, the engine to start on, and the language of this window. "
-        "This window writes exactly these two files; every other file in the "
+        "endpointing, the engine to start on, the notices, and the language of this "
+        "window. This window writes exactly these two files; every other file in the "
         "folder belongs to the program."),
     "machine.files.body2": (
         "Both can also be edited by hand; the comments in .env.example and "
@@ -365,11 +372,11 @@ _EN = {
     "machine.reset.heading": "Reset to defaults",
     "machine.reset.body": (
         "Puts the settings this window writes back to how Thoughtborne shipped: the "
-        "hotkeys, push-to-talk, the engine to start on, and the language of this "
-        "window. Your API keys stay, and so does everything you hand-wrote in "
-        "personal_settings.json — the recognition vocabulary, the Soniox endpointing "
-        "block, the push-to-talk trigger and timings, your own comments. Thoughtborne "
-        "restarts afterwards so the defaults take effect."),
+        "hotkeys, push-to-talk, the engine to start on, the notices (switched on), "
+        "and the language of this window. Your API keys stay, and so does everything "
+        "you hand-wrote in personal_settings.json — the recognition vocabulary, the "
+        "Soniox endpointing block, the push-to-talk trigger and timings, your own "
+        "comments. Thoughtborne restarts afterwards so the defaults take effect."),
     "machine.reset.body2": (
         "Two things it does not do. The engine you last switched to stays remembered "
         "— that is a record of what you did, not a setting. And it is not a wipe: for "
@@ -380,9 +387,8 @@ _EN = {
     "machine.update.body": (
         "There is no auto-update: Thoughtborne never downloads or installs a new "
         "version by itself. At each start it asks GitHub for the number of the latest "
-        "release and tells you in the console if yours is older. To switch that off, "
-        "set \"check\" to false in the \"updates\" block of personal_settings.json. If "
-        "the block is missing, the README says how to add it. Running the install "
+        "release and tells you in the console if yours is older. You can switch that "
+        "off under \"Notices\" on the \"Startup & windows\" tab. Running the install "
         "command again is the update — thoughtborne.app always carries the current "
         "command."),
     "machine.update.body2": (
@@ -442,13 +448,13 @@ _EN = {
         "setup window opens again afterwards. Save and restart now?"),
     "dlg.reset.title": "Reset to defaults",
     "dlg.reset.body": (
-        "This puts your hotkeys, push-to-talk, the engine to start on and the "
-        "language of this window back to the shipped defaults. Your API keys are not "
-        "touched, and neither is anything you hand-wrote in personal_settings.json — "
-        "the recognition vocabulary, the Soniox endpointing block, the push-to-talk "
-        "trigger and timings, your own comments. Anything entered in this window and "
-        "not yet saved is discarded. Thoughtborne restarts right afterwards. "
-        "Reset now?"),
+        "This puts your hotkeys, push-to-talk, the engine to start on, the notices "
+        "(switched on) and the language of this window back to the shipped defaults. "
+        "Your API keys are not touched, and neither is anything you hand-wrote in "
+        "personal_settings.json — the recognition vocabulary, the Soniox endpointing "
+        "block, the push-to-talk trigger and timings, your own comments. Anything "
+        "entered in this window and not yet saved is discarded. Thoughtborne restarts "
+        "right afterwards. Reset now?"),
     "dlg.reset.body_corrupt": (
         "personal_settings.json cannot be read as it stands — it is not valid JSON, "
         "or not saved as UTF-8. The reset first renames it to a "
@@ -759,6 +765,13 @@ _DE = {
     "engine.desc.soniox": "hervorragende Qualität, braucht länger",
     "engine.desc.groq-large": "gute Qualität, schnell, kostenlos",
     "engine.desc.groq": "ordentliche Qualität, am schnellsten, kostenlos",
+    "behavior.notices.heading": "Hinweise",
+    "behavior.notices.mic": "Drei kurze Töne, wenn vom Mikrofon nichts kommt",
+    "behavior.notices.mic.note": (
+        "Wenn rund zehn Sekunden ab Beginn nichts ankommt oder das Mikrofon wegfällt."),
+    "behavior.notices.release": "Beim Start prüfen, ob es eine neuere Version gibt",
+    "behavior.notices.release.note": (
+        "Fragt GitHub und sagt dir in der Konsole Bescheid. Lädt und installiert nichts."),
     "behavior.autostart.heading": "Mit Windows starten",
     "behavior.autostart.body": (
         "Damit Thoughtborne bei jeder Windows-Anmeldung von selbst startet: Win+R "
@@ -829,9 +842,9 @@ _DE = {
         "Deine Einstellungen liegen in zwei Dateien. In der .env stehen deine "
         "API-Keys; nur aus dieser Datei liest Thoughtborne sie. In der "
         "personal_settings.json steht alles andere: Hotkeys, Push-to-talk, "
-        "Erkennungs-Vokabular, Soniox-Endpointing, die Engine beim Start und die "
-        "Sprache dieses Fensters. Dieses Fenster schreibt genau diese zwei "
-        "Dateien; alle weiteren im Ordner gehören dem Programm."),
+        "Erkennungs-Vokabular, Soniox-Endpointing, die Engine beim Start, die "
+        "Hinweise und die Sprache dieses Fensters. Dieses Fenster schreibt genau "
+        "diese zwei Dateien; alle weiteren im Ordner gehören dem Programm."),
     "machine.files.body2": (
         "Beide lassen sich auch von Hand bearbeiten; die Kommentare in "
         ".env.example und personal_settings.example.json daneben erklären jede "
@@ -847,11 +860,12 @@ _DE = {
     "machine.reset.body": (
         "Setzt die Einstellungen, die dieses Fenster schreibt, auf den "
         "Auslieferungszustand zurück: die Hotkeys, Push-to-talk, die Engine beim "
-        "Start und die Sprache dieses Fensters. Deine API-Keys bleiben, und alles, "
-        "was du selbst in die personal_settings.json geschrieben hast, bleibt auch – "
-        "das Erkennungs-Vokabular, der Soniox-Endpointing-Block, die Trigger-Taste "
-        "und die Zeitschwellen von Push-to-talk, deine eigenen Kommentare. "
-        "Thoughtborne startet danach neu, damit die Standardwerte greifen."),
+        "Start, die Hinweise (eingeschaltet) und die Sprache dieses Fensters. Deine "
+        "API-Keys bleiben, und alles, was du selbst in die personal_settings.json "
+        "geschrieben hast, bleibt auch – das Erkennungs-Vokabular, der "
+        "Soniox-Endpointing-Block, die Trigger-Taste und die Zeitschwellen von "
+        "Push-to-talk, deine eigenen Kommentare. Thoughtborne startet danach neu, "
+        "damit die Standardwerte greifen."),
     "machine.reset.body2": (
         "Zwei Dinge passieren dabei nicht. Die Engine, zu der du zuletzt gewechselt "
         "hast, bleibt gemerkt – das ist eine Aufzeichnung dessen, was du getan hast, "
@@ -864,9 +878,8 @@ _DE = {
         "Es gibt kein Auto-Update: Thoughtborne lädt und installiert nie von selbst "
         "eine neue Version. Bei jedem Start fragt es GitHub nach der Nummer des "
         "neuesten Releases und sagt dir in der Konsole Bescheid, wenn deine Version "
-        "älter ist. Zum Abschalten setzt du in der personal_settings.json im Block "
-        "„updates“ den Wert „check“ auf false. Fehlt der Block, steht im README, wie du "
-        "ihn ergänzt. Aktualisieren heißt, den Installationsbefehl noch einmal "
+        "älter ist. Abschalten kannst du das im Reiter „Start & Fenster“ unter "
+        "„Hinweise“. Aktualisieren heißt, den Installationsbefehl noch einmal "
         "auszuführen. Auf thoughtborne.app steht immer der aktuelle Befehl."),
     "machine.update.body2": (
         "Ein Update ersetzt die Programmdateien und ergänzt neue; gelöscht wird "
@@ -928,14 +941,14 @@ _DE = {
         "speichern und neu starten?"),
     "dlg.reset.title": "Auf Standard zurücksetzen",
     "dlg.reset.body": (
-        "Hotkeys, Push-to-talk, die Engine beim Start und die Sprache dieses "
-        "Fensters gehen zurück auf den Auslieferungszustand. Deine API-Keys bleiben "
-        "unangetastet, und ebenso alles, was du selbst in die personal_settings.json "
-        "geschrieben hast – das Erkennungs-Vokabular, der Soniox-Endpointing-Block, "
-        "die Trigger-Taste und die Zeitschwellen von Push-to-talk, deine eigenen "
-        "Kommentare. Was in diesem Fenster eingetragen und noch nicht gespeichert "
-        "ist, geht dabei verloren. Thoughtborne startet gleich danach neu. "
-        "Jetzt zurücksetzen?"),
+        "Hotkeys, Push-to-talk, die Engine beim Start, die Hinweise (eingeschaltet) "
+        "und die Sprache dieses Fensters gehen zurück auf den Auslieferungszustand. "
+        "Deine API-Keys bleiben unangetastet, und ebenso alles, was du selbst in die "
+        "personal_settings.json geschrieben hast – das Erkennungs-Vokabular, der "
+        "Soniox-Endpointing-Block, die Trigger-Taste und die Zeitschwellen von "
+        "Push-to-talk, deine eigenen Kommentare. Was in diesem Fenster eingetragen "
+        "und noch nicht gespeichert ist, geht dabei verloren. Thoughtborne startet "
+        "gleich danach neu. Jetzt zurücksetzen?"),
     "dlg.reset.body_corrupt": (
         "Die personal_settings.json lässt sich gerade nicht lesen – sie ist kein "
         "gültiges JSON oder nicht als UTF-8 gespeichert. Das Zurücksetzen benennt "

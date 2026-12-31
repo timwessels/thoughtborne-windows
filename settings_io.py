@@ -39,7 +39,8 @@ rewrite.
     same way -- only on demand, and outside `MANAGED_BLOCKS` for the same reason:
     `ptt_enabled=None` leaves the whole `push_to_talk` block exactly as found (and
     creates none), a bool writes ONLY `enabled` and keeps every sibling the user
-    hand-tuned beside it.
+    hand-tuned beside it. The plain switches (`config.SWITCHES`) are written only where
+    the file does not already say what the window shows.
 All writes are atomic (temp file in the same dir + `os.replace`). A present-but-
 unreadable target (the bytes cannot be read -- locked / permission-denied) aborts
 the save (the read error propagates) rather than clobbering it, and a UTF-8 BOM is
@@ -409,6 +410,14 @@ def read_ptt_enabled(personal: dict) -> bool:
     return value if isinstance(value, bool) else False
 
 
+def read_switches(path) -> dict:
+    """{name: on} for every config.SWITCHES entry, as the running tool reads this file:
+    through its own loader, so a file it cannot read shows here as what it makes of it
+    (the release check off, D-037)."""
+    settings, _ = config._load_personal_settings(Path(path))
+    return {name: config.read_switch(settings, name)[0] for name in config.SWITCHES}
+
+
 def _managed_skeleton(example_path) -> dict:
     """A minimal personal_settings dict with only the managed blocks, each
     carrying its `_comment` lead from the example (so the written file stays
@@ -436,7 +445,7 @@ def _managed_skeleton(example_path) -> dict:
 
 def _merge_personal_settings(found: dict, *, hotkeys_effective, default_api,
                              example_path=None, ui_language=None,
-                             ptt_enabled=None) -> dict:
+                             ptt_enabled=None, switches=None) -> dict:
     """The one merge behind both write lanes: `found` (a read_personal_settings
     result; an empty one starts from the managed skeleton) with the managed
     surfaces applied per the contracts write_personal_settings documents.
@@ -476,6 +485,10 @@ def _merge_personal_settings(found: dict, *, hotkeys_effective, default_api,
         config's defaults fill the rest, so a freshly created block needs no other
         key. Unlike `defaults.api` there is no
         removal sentinel -- there is no "delete the block" state to express.
+      - config.SWITCHES (`switches`: the shown state of all of them as {name: on};
+        None leaves them as found): an entry is written only where the file does not
+        already say what the window shows, so a shipped value is never spelled out and
+        an invalid one is replaced. Comments and siblings in the block stay.
     Every unmanaged block (vocabulary / soniox_endpointing) and every `_comment` is
     preserved untouched; `push_to_talk` is preserved untouched too unless
     `ptt_enabled` is set, which touches only its `enabled` key. Leave-as-found
@@ -567,6 +580,19 @@ def _merge_personal_settings(found: dict, *, hotkeys_effective, default_api,
         new_ptt["enabled"] = bool(ptt_enabled)
         data["push_to_talk"] = new_ptt
 
+    # ---- the plain switches: written where the file says something else ---------
+    for name, shown in (switches or {}).items():
+        block, key = name.split(".")
+        cfg = data.get(block)
+        if cfg is None:
+            cfg = {}
+        if isinstance(cfg, dict) and cfg.get(key, config.SWITCHES[name]) is shown:
+            continue
+        if not isinstance(cfg, dict) or not cfg:
+            comment = _example_block_comment(example_path, block)
+            cfg = {} if comment is None else {"_comment": comment}
+        data[block] = {**cfg, key: shown}
+
     return data
 
 
@@ -631,14 +657,13 @@ def _owned_losses(found: dict) -> list:
                 losses.append(f"defaults.api: unknown engine {dblk['api']!r}")
         else:
             losses.append("defaults: not a JSON object")
-    ptt = found.get("push_to_talk")
-    if ptt is not None:
-        if isinstance(ptt, dict):
-            if "enabled" in ptt and not isinstance(ptt["enabled"], bool):
-                losses.append(f"push_to_talk.enabled: {ptt['enabled']!r} "
-                              "is not a JSON boolean")
-        else:
-            losses.append("push_to_talk: not a JSON object")
+    for name in ("push_to_talk.enabled", *config.SWITCHES):
+        block, key = name.split(".")
+        cfg = found.get(block)
+        if cfg is not None and not isinstance(cfg, dict):
+            losses.append(f"{block}: not a JSON object")
+        elif cfg and not isinstance(cfg.get(key, False), bool):
+            losses.append(f"{name}: {cfg[key]!r} is not a JSON boolean")
     ui = found.get("ui")
     if ui is not None:
         if isinstance(ui, dict):
@@ -660,8 +685,8 @@ def _normalized_signals(found, default_api, ui_language, ptt_enabled,
     which is what the window displayed for it. An actively moved control
     (signal != None) replaces the value anyway; the loss is recorded either way
     (`_owned_losses` is signal-independent), so the backup keeps the trace.
-    hotkeys need no conversion: a deliberate save passes the full effective dict
-    and the diff rewrite normalizes the block. Pure."""
+    hotkeys and the switches need no conversion: a deliberate save passes their full
+    shown state, and the merge normalizes the blocks. Pure."""
     dblk = found.get("defaults")
     if default_api is None and dblk is not None and (
             not isinstance(dblk, dict)
@@ -709,7 +734,8 @@ def _backup_aside(path):
 
 def save_personal_settings(path, *, hotkeys_effective, default_api,
                            example_path=None, ui_language=None,
-                           ptt_enabled=None, ui_language_default="en") -> tuple:
+                           ptt_enabled=None, switches=None,
+                           ui_language_default="en") -> tuple:
     """The D-026 write lane for the two deliberate actions, Save and Reset:
     backup before loss, no backup -> no overwrite. Returns (backup, losses):
     `backup` is the Path the found file was renamed to (None when no backup was
@@ -757,7 +783,7 @@ def save_personal_settings(path, *, hotkeys_effective, default_api,
                                     default_api=default_api,
                                     example_path=example_path,
                                     ui_language=ui_language,
-                                    ptt_enabled=ptt_enabled)
+                                    ptt_enabled=ptt_enabled, switches=switches)
     content = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     backup = _backup_aside(path) if losses else None
     try:

@@ -36,13 +36,13 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-017 | API keys come from the install directory's `.env` only | Active; 2026-11-17 addendum (#343) — the rule covers `ELEVENLABS_API_KEY` too |
 | D-018 | The console is built for 72 columns and up; there is no second form | Active |
 | D-019 | One canonical hotkey order, and one display grammar for keys | Active; narrowed 2026-09-08 (#290) — the footer's own order moved to `console_ui`; extended 2026-12-26 by D-034 (#350) — a thirteenth action, `pause_recording`, after cancel |
-| D-020 | Reset to defaults: the app's own settings, never the user's data | Active; extended 2026-09-19 by D-026 — the reset writes through the backup lane, the corrupt-file wording stops claiming loss; see D-008's 2026-11-17 addendum (#343); 2026-12-10 addendum (D-033, #349) — the reset writes the display-language default instead of English |
+| D-020 | Reset to defaults: the app's own settings, never the user's data | Active; extended 2026-09-19 by D-026 — the reset writes through the backup lane, the corrupt-file wording stops claiming loss; see D-008's 2026-11-17 addendum (#343); 2026-12-10 addendum (D-033, #349) — the reset writes the display-language default instead of English; 2026-12-31 addendum (D-035, D-037) — the reset also switches both notices back on |
 | D-021 | A checkout names its commit; an installed copy shows the release number alone | Active; extended 2026-09-10 (#306) — a `--dev` test build's suffix travels inside the files, so an installed copy can carry one |
 | D-022 | Mouse buttons are not hotkeys here; the supported route is an external remapper | Active; the pointer's form settled 2026-09-13 (#316) — a tip on how the route works, not a notice about what cannot be bound; the no-mouse-lane substance stands |
 | D-023 | One kind of hotkey key: the layout-resolved `ü` lane is removed | Active |
 | D-024 | One action, one combo: multi-binding and the list-shaped values are removed | Active |
 | D-025 | German user-facing text says du | Active |
-| D-026 | Settings doctrine: tolerant reading, WYSIWYG saves, backup before loss | Active; 2026-09-20 addendum — the warn duty ends at what a reader discards, a never-read key stays silent (#333 declined); 2026-11-17 addendum (#343) — a third managed key line; narrowed 2026-12-31 by D-037 (#136) — an unreadable `updates` block counts as off, not as the default |
+| D-026 | Settings doctrine: tolerant reading, WYSIWYG saves, backup before loss | Active; 2026-09-20 addendum — the warn duty ends at what a reader discards, a never-read key stays silent (#333 declined); 2026-11-17 addendum (#343) — a third managed key line; narrowed 2026-12-31 by D-037 (#136) — an unreadable `updates` block counts as off, not as the default; 2026-12-31 addendum (D-035, D-037) — the window also owns the on/off switches of both notices |
 | D-027 | Any supported key binds bare; the only rejection is a combo that cannot fire | Active; narrowed 2026-09-20 by D-030 (#337) — the rejection set gains the invisible keystroke collisions; the bare-binding rule and the no-paternalism line stand |
 | D-028 | Settings window: an unsaved edit has no effect until saved; the engine picker is key-agnostic | Active |
 | D-029 | Toggle pair: the start combo may double as exactly one stop action | Active |
@@ -51,9 +51,9 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-032 | The built-in default may be a provider that trains by default; the opt-out is the user's own, documented step | Active |
 | D-033 | The settings app opens in German on a German Windows display language, English otherwise; a stored choice wins | Active; supersedes D-015, amends D-020; 2026-12-30 addendum (#184) — the console stays English |
 | D-034 | Pause: a sub-state of the running recording on `Ctrl+Alt+P`; the start key resumes | Active; 2026-12-30 addendum (#251) — ending the live session no longer makes a resume wait; 2026-12-31 addendum (#119) — the silence diagnostic gave way to the microphone alarm (D-035) |
-| D-035 | The tool's one sound: three short tones when the microphone delivers nothing | Active |
+| D-035 | The tool's one sound: three short tones when the microphone delivers nothing | Active; 2026-12-31 addendum — the switch is in the settings window too |
 | D-036 | The log records events, not content: no dictated text, no window titles, no switch | Active |
-| D-037 | The startup notice about a newer release: a version number, nothing else | Active |
+| D-037 | The startup notice about a newer release: a version number, nothing else | Active; 2026-12-31 addendum — the switch is in the settings window too |
 
 ---
 
@@ -1650,6 +1650,11 @@ comes from the probe, never from the form or the window's current language. On
 that one point this supersedes "English" in the first bullet, `ui_language="en"`
 in the third, and the D-015 clause of the closing line.
 
+**2026-12-31 addendum (D-035, D-037).** The settings window now shows the switches
+in `config.SWITCHES` as well, so the reset puts them back too, beyond the four keys
+of the first bullet. Both notices are then on again, and with them the request to
+GitHub; the tab and the confirmation say so.
+
 Do not reintroduce: a reset that deletes API keys, the `vocabulary` or
 `soniox_endpointing` blocks, any `_comment`, or a settings file wholesale; a
 reset driven by the save signals instead of forced values (it leaves invalid
@@ -2026,6 +2031,11 @@ ElevenLabs one counts as keyless there.
 **2026-12-31 addendum (D-037, #136).** One block does not fall back to the shipped
 default: an `updates` block that cannot be read, or that sits in an unreadable file,
 counts as switched off. This is on purpose, so that an opt-out cannot get lost.
+
+**2026-12-31 addendum (D-035, D-037).** The app also owns the plain on/off settings in
+`config.SWITCHES`. They are saved as the state the window shows, not as a movement of
+the control: an entry is written only where the file says something else. That one rule
+covers a missing block, an invalid value and a file with broken content.
 
 ## D-027 — Any supported key binds bare; the only rejection is a combo that cannot fire
 
@@ -2471,9 +2481,9 @@ into another window does not see the console, and a sound still reaches them whi
 there is something to save.
 
 **Set by the maintainer.** Three short, soft tones, then quiet, with no repetition
-within the recording. They are on by default and can be switched off
-(`sounds.microphone_alarm` in `personal_settings.json`; the console lines stay). The
-feature has to stay small. The issue names two occasions: about ten seconds of
+within the recording. They are on by default and can be switched off (in the settings
+window, or with `sounds.microphone_alarm` in `personal_settings.json`; the console lines
+stay). The feature has to stay small. The issue names two occasions: about ten seconds of
 recording without any sound, after which the recording goes on, and a microphone that
 stops delivering, which ends it.
 
@@ -2493,9 +2503,12 @@ dead microphone delivers a filler of one or two, and at three the noise of a qui
 room begins. Measure again before changing either; volume and pitch are free to
 adjust.
 
-Deliberately not built: a checkbox in the settings window, a start or stop sound, a
-console panel, a taskbar flash and a Windows notification. Each of these is a new
-discussion citing this entry.
+Deliberately not built: a start or stop sound, a console panel, a taskbar flash and a
+Windows notification. Each of these is a new discussion citing this entry.
+
+2026-12-31, set by the maintainer: the switch is in the settings window, because that is
+where settings are meant to be. It had been left out for the amount of code, which turned
+out to be small.
 
 Respects D-001 (what is stored and retried is unchanged) and D-034 (pausing itself
 still makes no sound).
@@ -2558,20 +2571,20 @@ so the notice announces exactly what an update would bring, and an installed cop
 contacts nobody new. A file on the project site would put users' IP addresses into our
 own logs.
 
-**On by default, with a switch** (`updates.check` in `personal_settings.json`). With the
-switch off there is no request. The default was not part of the maintainer's decision.
-This entry sets it, because an opt-in would miss the people who need the notice, and one
-constant in `config` turns it around.
+**On by default, with a switch** (in the settings window, or `updates.check` in
+`personal_settings.json`). With the switch off there is no request. The default was not
+part of the maintainer's decision. This entry sets it, because an opt-in would miss the
+people who need the notice, and one constant in `config` turns it around.
 
 **What cannot be read counts as off.** This holds for an unreadable file, a wrongly
 typed block and a value that is not a boolean, and only for this setting: elsewhere the
-default takes over (D-026). An opt-out must not get lost that way. Three gaps remain. A
-mistyped name is not recognized, so the check stays on; for the block's name the console
-warns. When the settings window saves over a broken file, the switch moves into the
-backup with everything else, and the check is on again. And if the file holds the block
-twice, JSON keeps the last one and the tool does not notice. There is deliberately no
-warning for that: it would change the loader for every block, and the case has never been
-observed. Instead, the texts say to change the value that is already there.
+default takes over (D-026). An opt-out must not get lost that way. The settings window
+shows the same state and saves it, so the check stays off after a save over a broken file,
+even for someone who had never switched it off. Two gaps remain for whoever edits the file
+by hand. A mistyped name is not recognized, so the check stays on; for the block's name
+the console warns. And if the file holds the block twice, JSON keeps the last one and the
+tool does not notice. There is deliberately no warning for that: it would change the
+loader for every block, and the case has never been observed.
 
 **One answer per start,** asked for in a thread that nothing waits for. If no answer came
 at all, the tool asks one more time a minute later, because a start at the Windows
@@ -2585,10 +2598,12 @@ again, and should not. Renaming the account is the risky case: if its old name b
 free, whoever took it could control the answer, the page the notice points to, and the
 installer's address as well. This last part is reasoning, not measured.
 
-Deliberately not built: a repeated check while the tool runs, "skip this version", a
-checkbox in the settings window, release notes in the tool. Each of these is a new
-discussion citing this entry.
+Deliberately not built: a repeated check while the tool runs, "skip this version",
+release notes in the tool. Each of these is a new discussion citing this entry.
+
+2026-12-31, set by the maintainer: the switch is in the settings window, for the reason
+given in D-035.
 
 Narrows D-026 for this one block (dated addendum there). Respects D-017 (that entry is
 about keys; a proxy is taken from the system exactly as the engines take it), D-018,
-D-020 (the reset leaves the block alone), D-021 and D-036.
+D-020 (the reset switches the check back on, dated addendum there), D-021 and D-036.

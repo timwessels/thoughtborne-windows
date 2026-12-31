@@ -44,12 +44,12 @@
   },
 
   "sounds": {
-    "_comment": "OPTIONAL (Issue #119). 'microphone_alarm': three short, soft tones, once per recording, when about ten seconds of recording have brought no sound at all, or when the microphone stops delivering and the recording ends. On by default; false switches the tones off, the console lines stay.",
+    "_comment": "OPTIONAL (Issue #119). 'microphone_alarm': three short, soft tones, once per recording, when about ten seconds of recording have brought no sound at all, or when the microphone stops delivering and the recording ends. On by default; switch the tones off in the settings app (Startup & windows tab) or with false here, the console lines stay.",
     "microphone_alarm": true
   },
 
   "updates": {
-    "_comment": "OPTIONAL (Issue #136). 'check': at each start the tool asks GitHub for the number of the latest release and shows a notice in the console if yours is older. It never downloads or installs anything. On by default; false switches the check off, and then no request is made at all. Any value other than true or false counts as off, and so does an 'updates' block or a whole file that cannot be read.",
+    "_comment": "OPTIONAL (Issue #136). 'check': at each start the tool asks GitHub for the number of the latest release and shows a notice in the console if yours is older. It never downloads or installs anything. On by default; switch the check off in the settings app (Startup & windows tab) or with false here, and then no request is made at all. Any value other than true or false counts as off, and so does an 'updates' block or a whole file that cannot be read.",
     "check": true
   },
 

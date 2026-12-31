@@ -240,22 +240,23 @@ def apply_theme(root):
         except Exception:
             pass
 
-    # ---- radio, separator, scrollbar ----
-    st.configure("TRadiobutton", background=PAGE, foreground=INK, font=th.body_font,
-                 indicatorbackground=FIELD, indicatorforeground=ACCENT,
-                 upperbordercolor=CONTROL_LINE, lowerbordercolor=CONTROL_LINE,
-                 focuscolor=FOCUS, padding=(0, th.sp(3)))
-    st.map("TRadiobutton", background=[("active", PAGE)],
-           indicatorbackground=[("selected", FIELD), ("active", CARD_HOVER)],
-           upperbordercolor=[("selected", ACCENT)], lowerbordercolor=[("selected", ACCENT)])
-    st.configure("Card.TRadiobutton", background=CARD)
+    # ---- radio, checkbox, separator, scrollbar ----
+    for style in ("TRadiobutton", "TCheckbutton"):
+        st.configure(style, background=PAGE, foreground=INK, font=th.body_font,
+                     indicatorbackground=FIELD, indicatorforeground=ACCENT,
+                     upperbordercolor=CONTROL_LINE, lowerbordercolor=CONTROL_LINE,
+                     focuscolor=FOCUS, padding=(0, th.sp(3)))
+        st.map(style, background=[("active", PAGE)],
+               indicatorbackground=[("selected", FIELD), ("active", CARD_HOVER)],
+               upperbordercolor=[("selected", ACCENT)], lowerbordercolor=[("selected", ACCENT)])
+        st.configure("Card." + style, background=CARD)
+        st.map("Card." + style, background=[("active", CARD)])
     # A disabled engine radio (the whole list, while remember-mode is on) greys its
     # label to MUTED -- a deliberate palette token (D-010 single source), already
     # WCAG-covered; clam's bare disabled foreground would be an off-palette grey. The
     # greyed indicator + non-interactivity carry "disabled" too, so this is not the
     # only signal.
-    st.map("Card.TRadiobutton", background=[("active", CARD)],
-           foreground=[("disabled", MUTED)])
+    st.map("Card.TRadiobutton", foreground=[("disabled", MUTED)])
     st.configure("TSeparator", background=LINE)
     st.configure("Vertical.TScrollbar", background=LINE, troughcolor=PAGE,
                  bordercolor=PAGE, lightcolor=LINE, darkcolor=LINE, arrowcolor=MUTED,

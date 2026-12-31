@@ -1600,6 +1600,7 @@ def test_reset_with_display():
                  "hotkeys": {"start_recording": "ctrl+alt+k"},
                  "defaults": {"api": "groq"},
                  "push_to_talk": {"enabled": True, "trigger": "rctrl"},
+                 "sounds": {"microphone_alarm": False}, "updates": {"check": False},
                  "ui": {"language": "de"}}, indent=2, ensure_ascii=False) + "\n"
             ps.write_text(asym, encoding="utf-8")
             env = tmp / ".env"
@@ -1614,6 +1615,9 @@ def test_reset_with_display():
                   f"the fixture lost its asymmetry (lang={app.lang}, "
                   f"ptt={app.ptt_var.get()}) -- the mutations below would then "
                   f"measure nothing (#312)")
+            check(not any(v.get() for v in app.switch_vars.values()),
+                  "the window shows a switch as on that the file switches off -- the "
+                  "next save would switch it back on")
             check(app.reset_btn is not None,
                   "the everyday settings dialog has no reset button -- #282 builds it "
                   "on the Machine Room tab")
@@ -1683,6 +1687,8 @@ def test_reset_with_display():
                 if data.get("push_to_talk", {}).get("enabled") is not False:
                     probs.append(f"push_to_talk not forced off: "
                                  f"{data.get('push_to_talk')}")
+                if not all(sio_mod.read_switches(ps).values()):
+                    probs.append(f"a switch is not back on: {sio_mod.read_switches(ps)}")
                 if data.get("push_to_talk", {}).get("trigger") != "rctrl":
                     probs.append(f"the hand-tuned trigger was lost: "
                                  f"{data.get('push_to_talk')}")
@@ -2232,6 +2238,22 @@ def test_env_delete_with_display():
             check(env.read_text(encoding="utf-8") == original,
                   f"a save with nothing to say about .env rewrote its key lines: "
                   f"{env.read_text(encoding='utf-8')!r}")
+
+            # The checkboxes, clicked in the real window: each label sits on its own
+            # switch, and the save carries it into the file (D-035, D-037).
+            boxes = {key: w for w, key in app._text_widgets
+                     if w.winfo_class() == "TCheckbutton"}
+            check({key: str(w.cget("variable")) for key, w in boxes.items()} ==
+                  {"behavior.notices.mic": str(app.switch_vars["sounds.microphone_alarm"]),
+                   "behavior.notices.release": str(app.switch_vars["updates.check"])},
+                  "a checkbox is missing or bound to the wrong switch")
+            check("sounds" not in json.loads(ps.read_text(encoding="utf-8")),
+                  "an untouched save wrote a switch's shipped value into the file")
+            for box in boxes.values():
+                box.invoke()
+            app._save()
+            check(sio_mod.read_switches(ps) == dict.fromkeys(app.switch_vars, False),
+                  f"unticked boxes did not reach the file: {sio_mod.read_switches(ps)}")
 
             # B -- clear ONE field: that key's whole line goes, every other line is
             # byte-exact, the save restarts, and nothing is asked -- the accepted

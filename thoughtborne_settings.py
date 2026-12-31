@@ -433,6 +433,9 @@ class SettingsApp:
         self.lang_var = tk.StringVar(value=self.lang)
         # The shared engine-mode radio var (#198), seeded to the loaded mode.
         self.mode_var = tk.StringVar(value=self._mode_loaded)
+        self.switch_vars = {name: tk.BooleanVar(value=on) for name, on in
+                            settings_io.read_switches(
+                                config.SCRIPT_DIR / "personal_settings.json").items()}
         env = settings_io.read_env(config.SCRIPT_DIR / ".env")
         self._key_vars = {p: tk.StringVar(value=env.get(var, ""))
                           for p, (var, _check) in _PROVIDERS.items()}
@@ -678,6 +681,16 @@ class SettingsApp:
             self._reg(h, heading_key)
             h.pack(anchor="w", pady=(0, self.theme.sp(6)))
         return card
+
+    def _switch(self, card, name, label_key, note_key):
+        """A checkbox for one of config.SWITCHES with a line of explanation under it.
+        _save reads the variable, so there is nothing else to wire up."""
+        cb = ttk.Checkbutton(card, style="Card.TCheckbutton",
+                             variable=self.switch_vars[name])
+        self._reg(cb, label_key)
+        cb.pack(anchor="w")
+        self._prose(card, note_key, surface="Card.Muted.").pack(
+            fill="x", padx=(self.theme.sp(24), 0), pady=(0, self.theme.sp(6)))
 
     def _goto_tab(self, tab_key):
         # Select by _TAB_KEYS position, never a magic int; a mistyped/removed key
@@ -1530,8 +1543,16 @@ class SettingsApp:
             rb.pack(anchor="w", padx=(sp(24), 0), pady=(sp(1), 0))
             self._engine_radios[a] = rb
 
-        # Second on the page, so its heading shows without scrolling even in the
-        # smallest window: people look for autostart on this tab (#185).
+        # What the tool says of its own accord (D-035, D-037).
+        self._section(f, "behavior.notices.heading", level="H2", pady=(sp(28), sp(8)))
+        card = self._card(f)
+        card.pack(fill="x")
+        self._switch(card, "sounds.microphone_alarm",
+                     "behavior.notices.mic", "behavior.notices.mic.note")
+        self._switch(card, "updates.check",
+                     "behavior.notices.release", "behavior.notices.release.note")
+
+        # People look for autostart on this tab, so it comes right after the controls (#185).
         self._section(f, "behavior.autostart.heading", level="H2", pady=(sp(28), 0))
         self._prose(f, "behavior.autostart.body").pack(fill="x", pady=(sp(2), sp(4)))
         self._prose(f, "behavior.autostart.body2", surface="Muted.").pack(
@@ -2073,7 +2094,8 @@ class SettingsApp:
                 # which is the display-language default, D-033).
                 ui_language=None,
                 ui_language_default=strings.default_ui_language(),
-                ptt_enabled=ptt_signal)
+                ptt_enabled=ptt_signal,
+                switches={n: v.get() for n, v in self.switch_vars.items()})
         except Exception as e:
             # A write failure: the pre-flight above already caught the unreadable
             # target and named it (#291), so what is left here is the write itself --
@@ -2105,7 +2127,7 @@ class SettingsApp:
 
     def _reset_to_defaults(self):
         """#282, D-020: put the app-managed settings back to the shipped state and
-        restart. One write of the four managed keys, then _save's own restart lane.
+        restart. One write of the managed settings, then _save's own restart lane.
 
         The values are FORCED, not derived from the form. The save signals
         (resolve_engine_save_signal / resolve_ptt_save_signal) express "did the control
@@ -2169,7 +2191,7 @@ class SettingsApp:
                 ui_language=strings.default_ui_language(),
                 # Only `enabled` is touched, so a hand-tuned trigger, insert path and
                 # the three timings survive (D-002 addendum, #233).
-                ptt_enabled=False)
+                ptt_enabled=False, switches=config.SWITCHES)
         except Exception as e:
             # _save's lane: the write is atomic, aborts on an unreadable target and
             # on a failed D-026 backup rename (no backup, no overwrite), so nothing

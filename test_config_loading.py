@@ -556,6 +556,9 @@ def test_known_blocks_drift():
               f"and not the other is either undocumented or warned about in every "
               f"user's log")
 
+    strays = sorted({name.split(".")[0] for name in config.SWITCHES} - known)
+    check(not strays, f"config.SWITCHES names unknown block(s) {strays}")
+
     for name, expression in (("config.py", r'_settings\.get\("([^"]+)"'),
                              ("thoughtborne_settings.py", r'personal\.get\("([^"]+)"'),
                              ("settings_io.py", r'personal\.get\("([^"]+)"')):
@@ -795,7 +798,7 @@ _VALUE_CASES = [
     ("updates-on", {"updates": {"check": True}}, 0, [], {"updates": True}),
     ("updates-off", {"updates": {"check": False}}, 0, [], {"updates": False}),
     ("updates-quoted", {"updates": {"check": "false"}},
-     1, ["updates.check 'false' invalid", "not checking for a newer release"],
+     1, ["updates.check 'false' invalid", "using False"],
      {"updates": False}),
     ("updates-number", {"updates": {"check": 1}},
      1, ["updates.check '1' invalid"], {"updates": False}),
