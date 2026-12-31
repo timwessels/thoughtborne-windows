@@ -59,6 +59,7 @@ from pathlib import Path
 
 import console_ui as u
 import hotkey_parse as hp   # the canonical modifier order + key set the ladder derives from
+import release_check        # the real address the update notice has to carry
 import settings_io          # PRESET_FKEYS as an override fixture; stdlib-only
 from config import (API_DISPLAY, API_KEY_ENV, AVAILABLE_APIS, DEFAULT_API,
                     DEFAULT_HOTKEYS, LOG_FILE, engine_has_key)
@@ -204,6 +205,7 @@ LOST_ONE = {"stop_recording_clipboard"}
 LOST_TWO = {"stop_recording_clipboard", "stop_recording_send"}
 STOLEN_ONE = pairs_for(DEFAULT_HOTKEYS, LOST_ONE)
 STOLEN_TWO = pairs_for(DEFAULT_HOTKEYS, LOST_TWO)
+UPDATE = dict(latest="1.10.0", installed="1.9.0", url=release_check.LATEST_URL)     # #136
 
 # the one MODEL header form (#276): masthead, switched and switch_failed alike.
 # Through combo_for, like every other fixture combo, so the display spelling comes
@@ -1764,6 +1766,9 @@ _STRESS_NEUTRAL = {
     "current_label": "Engine Under Test", "new_label": "Engine Under Test",
     "env_dir": PATHS[3],
     "action_lines": (f"check your API key in Settings ({SETTINGS}),", "then see the log"),
+    # #136: the longest versions release_check lets through
+    "latest": "8888.8888.8888", "installed": "9999.9999.9999-rc9999",
+    "url": release_check.LATEST_URL,
 }
 _STRESS_OVERRIDE = {   # where one parameter name means two different things
     ("render_selftest_failed", "reason"): "self-test failed -- no transcription received",
@@ -1813,6 +1818,8 @@ _STRESS_VISIBLE = {
     ("render_noapi_panel", "missing"), ("render_noapi_panel", "other_failures"),
     ("render_switch_failed", "missing"), ("render_switch_failed", "lineup"),
     ("render_switched_panel", "lineup"), ("render_selftest_failed", "action_lines"),
+    ("render_update_notice", "latest"), ("render_update_notice", "installed"),
+    ("render_update_notice", "url"),
 }
 _VISIBLE_SEEN = set()      # one message per parameter, not one per sweep rung
 _VISIBLE_CHECKED = set()   # every pair a sweep call actually carried
@@ -2385,6 +2392,8 @@ def main():
     # still work). run() sweeps both ansi states and check_block enforces "not
     # red" on all of them.
     run("already_running", u.render_already_running, {})
+    # #136: news, not a fault -- so never red either.
+    run("update_notice", u.render_update_notice, UPDATE)
     run("hotkeys_stolen", u.render_hotkeys_stolen, dict(lost=STOLEN_ONE))
     run("hotkeys_stolen", u.render_hotkeys_stolen, dict(lost=STOLEN_TWO))
     # #340: the masthead a shortfall shows -- the verdict in place of READY, the
@@ -2434,6 +2443,7 @@ def main():
          clean_exit=False, hotkeys_ok=False, audio_path=PATHS[3] + r"\history\audio", retry_key=RETRY)
     twin("no_speech", u.render_no_speech, open_key=OPEN)
     twin("already_running", u.render_already_running)
+    twin("update_notice", u.render_update_notice, **UPDATE)
     twin("hotkeys_stolen/one", u.render_hotkeys_stolen, lost=STOLEN_ONE)
     twin("hotkeys_stolen/two", u.render_hotkeys_stolen, lost=STOLEN_TWO)
     # The placeholder's plain twin is the point here: one ASCII cell, so the grid

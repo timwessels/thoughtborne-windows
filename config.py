@@ -528,6 +528,9 @@ SILENT_MIC_PEAK           = 2
 SILENT_MIC_LEAD_IN_CHUNKS = 8                   # ~0.5 s
 SILENT_MIC_CHUNKS         = 10 * RATE // CHUNK  # ~10 s
 
+# ===== CHECK FOR A NEWER RELEASE (#136, D-037) =====
+UPDATE_CHECK_ENABLED = True     # the default; personal_settings: updates.check
+
 # Recording-loop liveness guard (#128): if get_read_available() itself wedges at
 # driver level, the recording-loop thread stays is_alive() but pins _stream_lock
 # forever inside record_chunk() and never captures another chunk. The recording
@@ -1023,7 +1026,7 @@ _hotkeys_override = None
 _personal_settings_path = SCRIPT_DIR / "personal_settings.json"
 
 # Every top-level block of personal_settings.json that either program reads:
-# config reads six of them below, and `ui` is read by the settings app alone
+# config reads seven of them below, and `ui` is read by the settings app alone
 # (ui.language). `ui` belongs here anyway -- the two programs read one file
 # surface, documented once in personal_settings.example.json, so the gate below
 # has to speak for the whole of it or the tool would warn about the block the
@@ -1031,14 +1034,20 @@ _personal_settings_path = SCRIPT_DIR / "personal_settings.json"
 # programs). The ladder holds this tuple against the example file and against
 # the `_settings.get(...)` reads below, so it cannot become a second truth (#327).
 KNOWN_SETTINGS_BLOCKS = ("defaults", "hotkeys", "push_to_talk",
-                         "soniox_endpointing", "sounds", "ui", "vocabulary")
+                         "soniox_endpointing", "sounds", "ui", "updates",
+                         "vocabulary")
+
+# What `updates` becomes when it, or the whole file, cannot be read. The one block that
+# does not fall back to its default: an opt-out must not get lost that way (D-037).
+_UPDATES_OFF = {"check": False}
 
 
 def _load_personal_settings(path):
     """Read personal_settings.json once, tolerantly (#206).
 
     Returns (values, warnings): the parsed top-level dict ({} when the file is
-    absent or unusable) and human-readable warning strings for IMPORT_WARNINGS.
+    absent, only `updates` switched off when it is unusable, see _UPDATES_OFF) and
+    human-readable warning strings for IMPORT_WARNINGS.
     Never raises -- this is the one config file users are invited to hand-edit,
     and a hand-editing mistake must never cost a start (VISION principle #1);
     before #206 a cp1252 file aborted `import config` and took the tool AND the
@@ -1053,7 +1062,8 @@ def _load_personal_settings(path):
     Every top-level entry is gated here, once, for both programs (#327): an
     unknown block name warns -- with difflib's nearest known name where one is
     close enough, the `hotkyes` typo -- and a known block of the wrong type
-    warns and is dropped. A `_`-prefixed key is the JSON-comment convention and
+    warns and is dropped (`updates` is switched off instead, see _UPDATES_OFF).
+    A `_`-prefixed key is the JSON-comment convention and
     is user land: never named, never type-checked, whatever it holds. An
     explicit `null` is not a mistake either ("no personalization"), so it stays
     silent and reads like an absent block everywhere below.
@@ -1072,7 +1082,7 @@ def _load_personal_settings(path):
         return {}, warnings   # absent file: the normal, silent default state
     except OSError as e:
         warnings.append(f"Could not load {path.name}: {e}")
-        return {}, warnings
+        return {"updates": _UPDATES_OFF}, warnings
     if raw.startswith(b"\xef\xbb\xbf"):
         # PowerShell 5.1 and older Notepads write this by default. Tolerated, but
         # said out loud: before #206 it silently disabled every personalization
@@ -1085,12 +1095,12 @@ def _load_personal_settings(path):
         # ValueError covers json.JSONDecodeError AND UnicodeDecodeError; the old
         # `except (json.JSONDecodeError, OSError)` missed the latter entirely.
         warnings.append(f"Could not load {path.name}: {e}")
-        return {}, warnings
+        return {"updates": _UPDATES_OFF}, warnings
     if not isinstance(values, dict):
         warnings.append(
             f"{path.name} must be a JSON object at the top level; ignoring the "
             f"file (got {type(values).__name__})")
-        return {}, warnings
+        return {"updates": _UPDATES_OFF}, warnings
     for key, value in list(values.items()):   # list(): the loop deletes entries
         if key.startswith("_"):
             continue
@@ -1101,10 +1111,14 @@ def _load_personal_settings(path):
                 + (f"; did you mean '{hint[0]}'?" if hint else
                    f" (known blocks: {', '.join(KNOWN_SETTINGS_BLOCKS)})"))
         elif value is not None and not isinstance(value, dict):
+            if key == "updates":
+                values[key], result = _UPDATES_OFF, "not checking for a newer release"
+            else:
+                del values[key]
+                result = "ignoring"
             warnings.append(
                 f"personal_settings '{key}' must be an object; "
-                f"ignoring (got {type(value).__name__})")
-            del values[key]
+                f"{result} (got {type(value).__name__})")
     return values, warnings
 
 
@@ -1307,6 +1321,15 @@ if isinstance(_sounds_cfg, dict):
         IMPORT_WARNINGS.append(
             f"sounds.microphone_alarm '{_alarm}' invalid (need a JSON boolean true/false); "
             f"using {MIC_ALARM_ENABLED}")
+
+# Check for a newer release (#136, D-037): a `check` that is not a boolean counts as off.
+_updates_cfg = _settings.get("updates") or {}
+_check = _updates_cfg.get("check", UPDATE_CHECK_ENABLED)
+UPDATE_CHECK_ENABLED = _check is True
+if not isinstance(_check, bool):
+    IMPORT_WARNINGS.append(
+        f"updates.check '{_check}' invalid (need a JSON boolean true/false); "
+        f"not checking for a newer release")
 
 # Soniox endpointing override (#121): optional fine-tuning of the
 # Live-path endpoint detector, read from the same _settings dict. An

@@ -44,6 +44,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   windows* tab of the settings app describe the steps, for a git clone too, and
   uninstalling removes that copy along with the Start-menu entry. Under Troubleshooting,
   the READMEs explain why the headset comes in late and name two ways around it (#185).
+- **A notice at startup when a newer release is out.** Until now nobody learned of a new
+  version without going to look for it. At each start the tool now asks GitHub for the
+  number of the latest release. If yours is older, the console shows both numbers and the
+  address that says what is new and how to update. The tool downloads and installs
+  nothing, takes only a version number from the answer, and never waits for it. The
+  request carries no key and nothing about your use; as with any web request, GitHub sees
+  your IP address. To switch it off, set `check` to `false` in the `updates` block of
+  `personal_settings.json`; the READMEs show the steps. Versions up to 1.3.0 do not have
+  the notice. See D-037 (#136).
 
 ### Changed
 

@@ -953,6 +953,19 @@ def render_hotkeys_stolen(lost, *, ansi):
     return lines
 
 
+def render_update_notice(latest, installed, url, *, ansi):
+    """A newer release is out (#136, D-037). Information, so calm and never red. The
+    address leaves one column free on either side: a longer one would leave the frame."""
+    return [
+        *_strip_open(ansi),
+        sline([(" ", ()), ("NEW VERSION", (BOLD, CYAN)),
+               (f"  {latest} is out, you have {installed}", ())], ansi),
+        sline(" What's new and how to update:", ansi),
+        sline(f" {url}", ansi),
+        sbot(ansi),
+    ]
+
+
 def render_already_running(*, ansi):
     """A second start found an instance already holding the hotkeys (#166). Calm,
     never red -- nothing is broken; the tool already runs elsewhere and this start

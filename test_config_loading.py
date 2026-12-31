@@ -24,13 +24,13 @@ that keep both halves wired.
 
 Since #327 the BLOCK level of that file is covered too -- it used to be the silent
 one. Every top-level entry now passes one gate in the reader (an unknown name warns
-with a nearest-name hint, a known block of the wrong type warns and is dropped, a
-`_`-prefixed key is never looked at), and the tuple that gate judges against is held
+with a nearest-name hint, a known block of the wrong type warns and is dropped, or
+switched off in the case of `updates`, a `_`-prefixed key is never looked at), and the tuple that gate judges against is held
 to the shipped example and to the reads of both programs so it cannot become a second
-truth. The three blocks with real per-entry validation are checked where that validation
-lives, at module level below the reader: `push_to_talk`, `soniox_endpointing` and
-`sounds` (#119), one fixture per rule family, each read back as the constants a running
-tool would use.
+truth. The blocks with real per-entry validation are checked where that validation
+lives, at module level below the reader: `push_to_talk`, `soniox_endpointing`,
+`sounds` (#119) and `updates` (#136), one fixture per rule family, each read back as the
+constants a running tool would use.
 Five complete historical files go the same way on every run (D-026's frozen-fixture
 rule -- the 2026-04, 2026-07, 2026-09 and 2026-11 shapes and a downgrade file), because a
 per-rule lane cannot show what a user actually meets, which is one whole file meeting
@@ -134,6 +134,10 @@ VALID = {
 }
 VALID_BYTES = json.dumps(VALID).encode("utf-8")
 
+# What an unusable file loads as: defaults throughout, except that the check for a newer
+# release is off, because the file may have held the opt-out (D-037).
+UNUSABLE = {"updates": {"check": False}}
+
 
 def load(d, raw, name="personal_settings.json"):
     """Write `raw` as the settings file and run the production reader on it."""
@@ -192,7 +196,7 @@ def test_undecodable(d):
         ("utf-16", VALID_BYTES.decode("utf-8").encode("utf-16")),
     ):
         values, warnings = load(d, raw)
-        check(values == {}, f"{label}: expected the empty default dict, got {values!r}")
+        check(values == UNUSABLE, f"{label}: expected {UNUSABLE!r}, got {values!r}")
         check(len(warnings) == 1 and "Could not load" in warnings[0],
               f"{label}: expected one 'Could not load' warning, got {warnings}")
 
@@ -203,7 +207,7 @@ def test_broken_json(d):
                        ("truncated", b'{"vocabulary": {"terms": ['),
                        ("trailing comma", b'{"defaults": {"api": "groq"},}')):
         values, warnings = load(d, raw)
-        check(values == {}, f"{label}: expected the empty default dict, got {values!r}")
+        check(values == UNUSABLE, f"{label}: expected {UNUSABLE!r}, got {values!r}")
         check(len(warnings) == 1 and "Could not load" in warnings[0],
               f"{label}: expected one 'Could not load' warning, got {warnings}")
 
@@ -216,7 +220,7 @@ def test_non_object_root(d):
                       (b'42', "int"),
                       (b'null', "NoneType")):
         values, warnings = load(d, raw)
-        check(values == {}, f"root {kind}: expected the empty default dict, got {values!r}")
+        check(values == UNUSABLE, f"root {kind}: expected {UNUSABLE!r}, got {values!r}")
         check(len(warnings) == 1, f"root {kind}: expected one warning, got {warnings}")
         check(warnings and "JSON object at the top level" in warnings[0] and kind in warnings[0],
               f"root {kind}: warning does not name the shape problem: {warnings}")
@@ -225,7 +229,7 @@ def test_non_object_root(d):
 def test_bom_and_undecodable(d):
     """Both file-level faults at once: two warnings, deterministic order."""
     values, warnings = load(d, b"\xef\xbb\xbf" + "ü".encode("cp1252"))
-    check(values == {}, f"expected the empty default dict, got {values!r}")
+    check(values == UNUSABLE, f"expected {UNUSABLE!r}, got {values!r}")
     check(len(warnings) == 2, f"expected two warnings, got {warnings}")
     check(len(warnings) == 2 and "BOM" in warnings[0] and "Could not load" in warnings[1],
           f"warnings are not in production order (BOM first): {warnings}")
@@ -242,7 +246,7 @@ def test_absent_and_unreadable(d):
     blocker = Path(d) / "as-a-directory"
     blocker.mkdir()
     values, warnings = config._load_personal_settings(blocker)
-    check(values == {}, f"an unreadable path returned {values!r}")
+    check(values == UNUSABLE, f"an unreadable path returned {values!r}")
     check(len(warnings) == 1 and "Could not load" in warnings[0],
           f"an unreadable path produced {warnings}")
 
@@ -443,20 +447,28 @@ def test_block_types(d):
     and the wording is the one `vocabulary` already had (the sibling blocks are
     not worth a second phrasing). An explicit null keeps its exemption: it says
     "nothing configured", which is not a mistake and reads like an absent block
-    everywhere below."""
+    everywhere below.
+
+    `updates` is the exception (D-037): it is not dropped but switched off, and its
+    warning says so -- "ignoring" would read as if the check went on."""
     for block in config.KNOWN_SETTINGS_BLOCKS:
         siblings = {k: {} for k in config.KNOWN_SETTINGS_BLOCKS if k != block}
         for value, kind in ((["Claude", "WSL2"], "list"), ("on", "str"),
                             (42, "int"), (True, "bool")):
             payload = dict(siblings, **{block: value, "_comment": "a note"})
             values, warnings = load(d, json.dumps(payload).encode("utf-8"))
+            result = "ignoring"
+            if block == "updates":
+                result = "not checking for a newer release"
+                check(values.pop(block, None) == {"check": False},
+                      f"updates as {kind} does not count as switched off")
             check(block not in values,
                   f"{block} as {kind} survived as {values.get(block)!r} -- every read "
                   f"below the loader would have to guard its own type again")
             check(len(warnings) == 1,
                   f"{block} as {kind}: expected one warning, got {warnings}")
             check(warnings and f"personal_settings '{block}' must be an object; "
-                               f"ignoring (got {kind})" in warnings[0],
+                               f"{result} (got {kind})" in warnings[0],
                   f"{block} as {kind}: warning wording drifted: {warnings}")
             check({k: v for k, v in values.items() if k != "_comment"} == siblings,
                   f"{block} as {kind} took the other blocks down with it: {values!r}")
@@ -564,13 +576,14 @@ def test_known_blocks_drift():
 # ======================================================================
 
 # What the child reports back: the warning count, whether the vocabulary block
-# reached SONIOX_CONTEXT, and the engine the defaults block pinned. ASCII only,
-# so the child's stdout encoding can never be the thing that fails.
+# reached SONIOX_CONTEXT, the engine the defaults block pinned, and whether the check
+# for a newer release stays on. ASCII only, so the child's stdout encoding can never be the thing that fails.
 _IMPORT_PROBE = (
     "import config;"
     "print('WARNINGS', len(config.IMPORT_WARNINGS));"
     "print('SONIOX_NONE', config.SONIOX_CONTEXT is None);"
-    "print('DEFAULT_API', config.DEFAULT_API)"
+    "print('DEFAULT_API', config.DEFAULT_API);"
+    "print('UPDATE_CHECK', config.UPDATE_CHECK_ENABLED)"
 )
 
 
@@ -600,14 +613,16 @@ def test_import_subprocess():
     builtin = config.BUILTIN_DEFAULT_API
     voc_fixture = json.dumps({"vocabulary": ["Claude", "WSL2"],
                               "defaults": {"api": "groq"}}).encode("utf-8")
-    # (label, file bytes or None for "no file", warnings, SONIOX_CONTEXT is None, DEFAULT_API)
+    # (label, file bytes or None for "no file", warnings, SONIOX_CONTEXT is None, DEFAULT_API,
+    #  UPDATE_CHECK_ENABLED)
     cases = [
-        ("absent", None, 0, True, builtin),
-        ("valid", VALID_BYTES, 0, False, "groq"),
-        ("bom", b"\xef\xbb\xbf" + VALID_BYTES, 1, False, "groq"),
-        ("cp1252", '{"defaults": {"api": "groq"}, "x": "ü"}'.encode("cp1252"), 1, True, builtin),
-        ("root array", b'["Claude", "WSL2"]', 1, True, builtin),
-        ("vocabulary as list", voc_fixture, 1, True, "groq"),
+        ("absent", None, 0, True, builtin, True),
+        ("valid", VALID_BYTES, 0, False, "groq", True),
+        ("bom", b"\xef\xbb\xbf" + VALID_BYTES, 1, False, "groq", True),
+        ("cp1252", '{"defaults": {"api": "groq"}, "x": "ü"}'.encode("cp1252"), 1, True, builtin,
+         False),
+        ("root array", b'["Claude", "WSL2"]', 1, True, builtin, False),
+        ("vocabulary as list", voc_fixture, 1, True, "groq", True),
     ]
 
     tmp = tempfile.mkdtemp(prefix="tb_config_import_")
@@ -617,7 +632,7 @@ def test_import_subprocess():
         # Inherit the environment (HOME, PATH -- what the interpreter needs to run;
         # config itself reads no environment variable since D-017) minus the .pyc writes.
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-        for label, raw, n_warnings, soniox_none, default_api in cases:
+        for label, raw, n_warnings, soniox_none, default_api, update_check in cases:
             if raw is None:
                 settings.unlink(missing_ok=True)
             else:
@@ -646,6 +661,9 @@ def test_import_subprocess():
             check(reported.get("DEFAULT_API") == default_api,
                   f"{label}: the file's engine pin did not reach DEFAULT_API "
                   f"({reported.get('DEFAULT_API')}, expected {default_api})")
+            check(reported.get("UPDATE_CHECK") == str(update_check),
+                  f"{label}: UPDATE_CHECK_ENABLED is {reported.get('UPDATE_CHECK')}, "
+                  f"expected {update_check}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -670,6 +688,7 @@ _VALUES_PROBE = (
     " config.PTT_RELEASE_TAIL_S],"
     "'ep': config.soniox_live_endpointing_params(),"
     "'alarm': config.MIC_ALARM_ENABLED,"
+    "'updates': config.UPDATE_CHECK_ENABLED,"
     "'hotkeys': config.HOTKEYS,"
     "'api': [config.DEFAULT_API, config.DEFAULT_API_IS_EXPLICIT],"
     "'context': config.SONIOX_CONTEXT,"
@@ -768,6 +787,23 @@ _VALUE_CASES = [
      1, ["sounds.microphone_alarm 'false' invalid"], {"alarm": True}),
     # an explicit null block is "nothing configured" and must not cost the start
     ("alarm-null", {"sounds": None}, 0, [], {"alarm": True}),
+    # On unless something was written that is not `true` (D-037). A mistyped key name is
+    # never read and so changes nothing, as everywhere (D-026).
+    ("updates-default", {}, 0, [], {"updates": True}),
+    ("updates-null-block", {"updates": None}, 0, [], {"updates": True}),
+    ("updates-empty", {"updates": {"_comment": "x"}}, 0, [], {"updates": True}),
+    ("updates-on", {"updates": {"check": True}}, 0, [], {"updates": True}),
+    ("updates-off", {"updates": {"check": False}}, 0, [], {"updates": False}),
+    ("updates-quoted", {"updates": {"check": "false"}},
+     1, ["updates.check 'false' invalid", "not checking for a newer release"],
+     {"updates": False}),
+    ("updates-number", {"updates": {"check": 1}},
+     1, ["updates.check '1' invalid"], {"updates": False}),
+    ("updates-null", {"updates": {"check": None}},
+     1, ["updates.check 'None' invalid"], {"updates": False}),
+    ("updates-as-bool", {"updates": False},
+     1, ["'updates' must be an object; not checking for a newer release"], {"updates": False}),
+    ("updates-key-typo", {"updates": {"chekc": False}}, 0, [], {"updates": True}),
     ("ep-bounds-low",
      {"soniox_endpointing": {"endpoint_sensitivity": -1.0,
                              "endpoint_latency_adjustment_level": 0,
@@ -2649,7 +2685,7 @@ def main():
     print(f"\nOK: all {len(TEMPDIR_CASES) + len(PLAIN_CASES)} config-reading cases "
           f"pass (personal_settings: encoding, top-level shape, the block gate with "
           f"its known-blocks guards, vocabulary shape, the push_to_talk, "
-          f"soniox_endpointing and sounds value rules, five frozen historical files, the "
+          f"soniox_endpointing, sounds and updates value rules, five frozen historical files, the "
           f"comment filter and the size guard on the vocabulary's way out and its "
           f"arrival in both real Soniox requests, the ElevenLabs keyterm filter and "
           f"its arrival in the real ElevenLabs request, the "

@@ -378,9 +378,13 @@ _EN = {
     "btn.reset_defaults": "Reset & restart",
     "machine.update.heading": "Updating",
     "machine.update.body": (
-        "There is no auto-update: Thoughtborne never looks for a new version and "
-        "never installs one behind your back. Running the install command again is "
-        "the update — thoughtborne.app always carries the current command."),
+        "There is no auto-update: Thoughtborne never downloads or installs a new "
+        "version by itself. At each start it asks GitHub for the number of the latest "
+        "release and tells you in the console if yours is older. To switch that off, "
+        "set \"check\" to false in the \"updates\" block of personal_settings.json. If "
+        "the block is missing, the README says how to add it. Running the install "
+        "command again is the update — thoughtborne.app always carries the current "
+        "command."),
     "machine.update.body2": (
         "An update replaces the program files and adds new ones; it deletes "
         "nothing. Your .env, your personal_settings.json, the log and history/ are "
@@ -857,10 +861,13 @@ _DE = {
     "btn.reset_defaults": "Zurücksetzen & neu starten",
     "machine.update.heading": "Aktualisieren",
     "machine.update.body": (
-        "Es gibt kein Auto-Update: Thoughtborne sucht nie nach einer neuen Version "
-        "und installiert auch keine im Hintergrund. Aktualisieren heißt, den "
-        "Installationsbefehl noch einmal auszuführen – auf thoughtborne.app steht "
-        "immer der aktuelle."),
+        "Es gibt kein Auto-Update: Thoughtborne lädt und installiert nie von selbst "
+        "eine neue Version. Bei jedem Start fragt es GitHub nach der Nummer des "
+        "neuesten Releases und sagt dir in der Konsole Bescheid, wenn deine Version "
+        "älter ist. Zum Abschalten setzt du in der personal_settings.json im Block "
+        "„updates“ den Wert „check“ auf false. Fehlt der Block, steht im README, wie du "
+        "ihn ergänzt. Aktualisieren heißt, den Installationsbefehl noch einmal "
+        "auszuführen. Auf thoughtborne.app steht immer der aktuelle Befehl."),
     "machine.update.body2": (
         "Ein Update ersetzt die Programmdateien und ergänzt neue; gelöscht wird "
         "nie. Deine .env, deine personal_settings.json, das Log und history/ "

@@ -112,7 +112,11 @@ published (#306).
 Write the release notes the way v1.1.0-rc2 did (`gh release view v1.1.0-rc2`):
 two or three sentences on what this release is and whom it is for, the install
 one-liner, a highlights line, and a link to this version's `CHANGELOG.md` block
-— not the block itself, which runs to hundreds of lines. Save them as
+— not the block itself, which runs to hundreds of lines. Keep an "Updating"
+paragraph in them, with the install command and `git pull` for clones: the
+tool's startup notice (D-037) sends everyone on an older version to this page.
+The notice reads the version from the tag, so a final release is tagged exactly
+`vX.Y.Z`. Save the notes as
 `dist/release-notes.md`. The release **must** be published as **Latest**, not as
 a pre-release: `releases/latest/download/` resolves only to the newest
 non-prerelease, so a pre-release would leave the installer's fetch URL pointing

@@ -41,13 +41,14 @@ from logging.handlers import RotatingFileHandler, QueueHandler, QueueListener
 # Import our modules
 import console_ui
 import engine_memory
+import release_check
 import restart_signal
 import settings_instance
 from config import (
     LOG_FILE, LOG_FORMAT, LOG_DATE_FORMAT, LOG_MAX_BYTES, LOG_BACKUP_COUNT,
     LOG_CONSOLE_QUEUE_MAX, FILE_ONLY,
     HOTKEYS, STATUS_UPDATE_INTERVAL, MAX_PARALLEL_TRANSCRIPTIONS,
-    SCRIPT_DIR, VERSION_DISPLAY, VERSION_LOG,
+    SCRIPT_DIR, VERSION, VERSION_DISPLAY, VERSION_LOG, UPDATE_CHECK_ENABLED,
     DEFAULT_API, DEFAULT_API_IS_EXPLICIT, AVAILABLE_APIS, API_DISPLAY, ENGINE_TOKENS,
     engine_has_key, ALLOW_SECOND_INSTANCE,
     ARCHIVE_FOLDER, HISTORY_FOLDER,
@@ -429,6 +430,10 @@ EXIT_NO_API_KEY = 3
 # lingers on the chord must not read as a second, deliberate press. Per action --
 # a different hotkey is never a bounce of this one.
 STOP_INSERT_DEBOUNCE_S = 2.0
+
+# A start at the Windows sign-in is often ahead of the Wi-Fi, so a release check that got
+# no answer asks one more time after this long (D-037).
+RELEASE_CHECK_RETRY_S = 60
 
 # The one deliver mapping behind the five stop paths (#330): what a stop action
 # hands start_processing_thread -- and, where it inserts, what its
@@ -3063,6 +3068,34 @@ class ThoughtborneApp:
         else:
             logger.error("Hotkey shortfall -- could not open the settings app")
 
+    def _check_for_release(self):
+        """Say so in the console if a newer release is out (#136, D-037). Runs in a daemon
+        thread, so that neither the start nor the end of the tool waits for the network."""
+        installed = release_check.installed_version(VERSION)
+        if installed is None:
+            return
+        for wait in (0, RELEASE_CHECK_RETRY_S):
+            time.sleep(wait)
+            try:
+                release = release_check.latest_release()
+                break
+            except Exception as e:
+                # The type alone: the exception's text can quote the answer.
+                logger.debug(f"Release check: no answer ({type(e).__name__})")
+        else:
+            return
+        if release is None:
+            logger.debug("Release check: the answer names no release")
+            return
+        latest = ".".join(map(str, release))
+        logger.debug(f"Release check: the latest release is {latest}")
+        key, shown = installed
+        if (*release, 1) > key:
+            self._emit_block(
+                'new-release',
+                lambda ansi: console_ui.render_update_notice(
+                    latest, shown, release_check.LATEST_URL, ansi=ansi))
+
     def run(self):
         """Main application loop"""
         # Start status thread
@@ -3198,6 +3231,10 @@ class ThoughtborneApp:
             # as announced -- better than re-nagging on a persistent render fault
             # (the panel is already best-effort; _show_recovery_block never raises).
             mark_retry_marker_announced(pending[-1][0])
+
+        if UPDATE_CHECK_ENABLED:
+            threading.Thread(target=self._check_for_release, daemon=True,
+                             name="ReleaseCheck").start()
 
         try:
             # Main loop - wait until running flag is set to False

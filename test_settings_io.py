@@ -3162,6 +3162,7 @@ def check_reset_defaults(tmp):
                     "_disabled_exit_program": "ctrl+alt+4"},
         "defaults": {"_comment": "The engine to start on", "api": "groq-large"},
         "ui": {"_comment": "The language of the settings window", "language": "de"},
+        "updates": {"_comment": "no request to GitHub", "check": False},
         "experimental": {"nobody_knows": [1, 2, 3]},
     }
     p = tmp / "ps_reset_dirty.json"
@@ -3199,7 +3200,7 @@ def check_reset_defaults(tmp):
           f"(D-020): {data.get('push_to_talk')}")
     # The unmanaged half, compared as SERIALIZED json so a reordering fails too -- a
     # bare == would not notice one, and the user reads this file.
-    for key in ("_comment", "vocabulary", "soniox_endpointing", "experimental"):
+    for key in ("_comment", "vocabulary", "soniox_endpointing", "updates", "experimental"):
         check(json.dumps(data.get(key), indent=2, ensure_ascii=False)
               == json.dumps(dirty[key], indent=2, ensure_ascii=False),
               f"reset-dirty: the reset changed the hand-written {key!r} -- the reset "
@@ -3221,6 +3222,7 @@ def check_reset_defaults(tmp):
     p = tmp / "ps_reset_invalid.json"
     p.write_text(json.dumps({"defaults": {"api": "grok"},
                              "push_to_talk": {"enabled": "yes"},
+                             "updates": False,
                              "vocabulary": {"terms": ["keepme"]}},
                             indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     invalid_before = p.read_bytes()
@@ -3240,6 +3242,9 @@ def check_reset_defaults(tmp):
           f"{data.get('push_to_talk')}")
     check(data.get("vocabulary", {}).get("terms") == ["keepme"],
           "reset-invalid: the vocabulary was clobbered")
+    # Wrongly typed, but it counts as off (D-037), and the window does not show the block.
+    check(data.get("updates") is False,
+          f"reset-invalid: a hand-written opt-out was lost: {data.get('updates')!r}")
 
     # (c) No file at all: the reset writes the canonical all-defaults file, self-
     # documenting through the example's _comment leads -- and WITHOUT the example's

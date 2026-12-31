@@ -1562,8 +1562,8 @@ class SettingsApp:
         # that used to sit on the Behavior tab, the update route, the license. The
         # order is where you are -> what of it is yours -> the one thing you do with
         # it -> the way back -> how you get a newer one -> the legal footnote. Static
-        # text plus two local actions: no network call of any kind lives here (VISION
-        # principle 5; a live update CHECK is #136 and stays parked). Built in BOTH
+        # text plus two local actions: no network call of any kind lives here (the
+        # check for a newer release is the tool's, at its start, D-037). Built in BOTH
         # modes like every other page, so the tab count never forks _TAB_KEYS -- hence
         # prose that also reads for a first-run newcomer.
         outer, f = self._scrollable_tab()

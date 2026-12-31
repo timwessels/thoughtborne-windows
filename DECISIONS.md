@@ -42,7 +42,7 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-023 | One kind of hotkey key: the layout-resolved `ü` lane is removed | Active |
 | D-024 | One action, one combo: multi-binding and the list-shaped values are removed | Active |
 | D-025 | German user-facing text says du | Active |
-| D-026 | Settings doctrine: tolerant reading, WYSIWYG saves, backup before loss | Active; 2026-09-20 addendum — the warn duty ends at what a reader discards, a never-read key stays silent (#333 declined); 2026-11-17 addendum (#343) — a third managed key line |
+| D-026 | Settings doctrine: tolerant reading, WYSIWYG saves, backup before loss | Active; 2026-09-20 addendum — the warn duty ends at what a reader discards, a never-read key stays silent (#333 declined); 2026-11-17 addendum (#343) — a third managed key line; narrowed 2026-12-31 by D-037 (#136) — an unreadable `updates` block counts as off, not as the default |
 | D-027 | Any supported key binds bare; the only rejection is a combo that cannot fire | Active; narrowed 2026-09-20 by D-030 (#337) — the rejection set gains the invisible keystroke collisions; the bare-binding rule and the no-paternalism line stand |
 | D-028 | Settings window: an unsaved edit has no effect until saved; the engine picker is key-agnostic | Active |
 | D-029 | Toggle pair: the start combo may double as exactly one stop action | Active |
@@ -53,6 +53,7 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-034 | Pause: a sub-state of the running recording on `Ctrl+Alt+P`; the start key resumes | Active; 2026-12-30 addendum (#251) — ending the live session no longer makes a resume wait; 2026-12-31 addendum (#119) — the silence diagnostic gave way to the microphone alarm (D-035) |
 | D-035 | The tool's one sound: three short tones when the microphone delivers nothing | Active |
 | D-036 | The log records events, not content: no dictated text, no window titles, no switch | Active |
+| D-037 | The startup notice about a newer release: a version number, nothing else | Active |
 
 ---
 
@@ -2004,6 +2005,10 @@ about a `defaults.api` pin on it, which its settings app removes on the next sav
 an unchanged one included — after a backup. A `.env` whose only key is the
 ElevenLabs one counts as keyless there.
 
+**2026-12-31 addendum (D-037, #136).** One block does not fall back to the shipped
+default: an `updates` block that cannot be read, or that sits in an unreadable file,
+counts as switched off. This is on purpose, so that an opt-out cannot get lost.
+
 ## D-027 — Any supported key binds bare; the only rejection is a combo that cannot fire
 
 Decided 2026-09-19, settled with the maintainer while specifying #325 (the key-set
@@ -2512,3 +2517,60 @@ those who know it exists.
 
 Respects D-017: the `.env` reader stays literal, and the keys are trimmed where `config`
 takes them over. Supersedes nothing.
+
+## D-037 — The startup notice about a newer release: a version number, nothing else
+
+Decided 2026-12-30 (#136). That the tool checks at startup and says so is the
+maintainer's decision, "provided it is built properly and nobody can use it to slip
+something in". It is the tool's only request that does not go to a transcription
+provider.
+
+**Notice only.** The tool downloads, installs and opens nothing, and it offers no key
+for updating. The answer has to be the address of a release of this repository, matched
+as a whole. Three numbers are read from it, and the text on the screen is built from
+those numbers. Nothing else from the answer reaches the console or the log, and a
+failure is logged by its type alone. The address in the notice is a constant. So a
+forged answer can hide a release or announce one that does not exist, and no more. One
+exception: if a developer sets the environment variable `GROQ_LOG` to `info` or `debug`,
+the groq package turns on httpx's own logging, and the console shows the status line of
+every answer, those to the engines included.
+
+**GitHub, not the project site.** The installer fetches from the same "latest" release,
+so the notice announces exactly what an update would bring, and an installed copy
+contacts nobody new. A file on the project site would put users' IP addresses into our
+own logs.
+
+**On by default, with a switch** (`updates.check` in `personal_settings.json`). With the
+switch off there is no request. The default was not part of the maintainer's decision.
+This entry sets it, because an opt-in would miss the people who need the notice, and one
+constant in `config` turns it around.
+
+**What cannot be read counts as off.** This holds for an unreadable file, a wrongly
+typed block and a value that is not a boolean, and only for this setting: elsewhere the
+default takes over (D-026). An opt-out must not get lost that way. Three gaps remain. A
+mistyped name is not recognized, so the check stays on; for the block's name the console
+warns. When the settings window saves over a broken file, the switch moves into the
+backup with everything else, and the check is on again. And if the file holds the block
+twice, JSON keeps the last one and the tool does not notice. There is deliberately no
+warning for that: it would change the loader for every block, and the case has never been
+observed. Instead, the texts say to change the value that is already there.
+
+**One answer per start,** asked for in a thread that nothing waits for. If no answer came
+at all, the tool asks one more time a minute later, because a start at the Windows
+sign-in is often a few seconds ahead of the Wi-Fi. An answer that names no release is an
+answer and is not asked for again.
+
+**If the repository is ever renamed,** GitHub answers with a 301 to the new name (measured
+on a renamed repository), the pattern does not match, and every installed copy stays
+silent. The old repository name stays within the account, so only its owner could use it
+again, and should not. Renaming the account is the risky case: if its old name became
+free, whoever took it could control the answer, the page the notice points to, and the
+installer's address as well. This last part is reasoning, not measured.
+
+Deliberately not built: a repeated check while the tool runs, "skip this version", a
+checkbox in the settings window, release notes in the tool. Each of these is a new
+discussion citing this entry.
+
+Narrows D-026 for this one block (dated addendum there). Respects D-017 (that entry is
+about keys; a proxy is taken from the system exactly as the engines take it), D-018,
+D-020 (the reset leaves the block alone), D-021 and D-036.
