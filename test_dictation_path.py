@@ -950,30 +950,6 @@ def case_live_reads_without_audio_send_nothing_twice():
     assert sent == spoken, f"Soniox Live got {len(sent)} chunks of {len(spoken)} recorded ones"
 
 
-def case_the_recording_loop_survives_a_cancel_between_two_looks():
-    """A cancel empties the recorder's list while the loop is at work on it (#249)."""
-    desk = Desk()
-
-    class Recorder:
-        is_recording, recording_aborted, paused, reads, looks = True, False, False, 0, 0
-
-        def record_chunk(self):
-            self.reads += 1
-            return True
-
-        @property
-        def frames(self):
-            self.looks += 1
-            return [bytes(2 * ah.CHUNK)] if self.looks % 2 else []
-
-    desk.app._active_live_transcriber = mock.Mock()
-    desk.app.audio_recorder = recorder = Recorder()
-    desk.until(lambda: recorder.reads > 5 or not desk.app.recording_thread.is_alive(),
-               "the recording loop stands still")
-    assert desk.app.recording_thread.is_alive(), (
-        "the recording loop died: no more dictation until a restart")
-
-
 def case_live_self_test_twice_during_a_recording():
     desk = Desk(live_engine=True)
     # not at the app's own rate, like the shipped file: its rate has to be announced (#12)

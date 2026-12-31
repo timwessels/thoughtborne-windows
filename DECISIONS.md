@@ -24,13 +24,13 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-005 | Settings-app launcher: venv-first (probed), system Python is the rescue lane | Retired 2026-08-21 by D-014 (#223) with the standalone lane; the stdlib-only constraint on the settings-app import chain still holds |
 | D-006 | Release assets: two fixed-name files, the ZIP is `git archive` of the tag | Active |
 | D-007 | In-place update never overwrites the running `setup.bat` | Active; 2026-12-31 addendum (#176) — setup updates the registered install folder, still never one derived from the script's location |
-| D-008 | Startup engine: an explicit `defaults.api` outranks the remembered one | Active; extended 2026-08-16 (#198); the built-in-default `(default)` marker and the fallback note retired by #200, a distinct active-pin tag added 2026-08-21 (#219); precedence untouched; the #178 wizard-preselect lane retired 2026-09-19 by D-028 (#332); 2026-11-17 addendum (#343) — the built-in default is `elevenlabs`, precedence untouched |
+| D-008 | Startup engine: an explicit `defaults.api` outranks the remembered one | Active; extended 2026-08-16 (#198); the built-in-default `(default)` marker and the fallback note retired by #200, a distinct active-pin tag added 2026-08-21 (#219); precedence untouched; the #178 wizard-preselect lane retired 2026-09-19 by D-028 (#332); narrowed 2026-09-19 by D-026 — a save removes an invalid `defaults.api`; 2026-11-17 addendum (#343) — the built-in default is `elevenlabs`, precedence untouched |
 | D-009 | Settings app: one window, focus don't refuse; ignore extends to pending inserts | Active; focus remedy strengthened 2026-08-16 (#203); narrowed 2026-08-21 (#217) — the recording-active ignore is gone |
 | D-010 | Settings app leaves the native ttk theme for `clam` + an explicit style module | Active, partly reversed — the light-over-dark call reversed by the 2026-08-22 addendum (#228); the clam / single-source / WCAG mechanics stand |
 | D-011 | Uninstaller keeps user data by default; the silent lane can never delete it | Active; 2026-12-31 addendum (#176) — the running check also asks for the tool's mutex |
-| D-012 | The self-test default is `Ctrl+Alt+T`; the umlaut lane stays for overrides | Active; narrowed 2026-09-12 by D-023 (#317) — the override lane is removed, the static-default rule stands |
+| D-012 | The self-test default is `Ctrl+Alt+T`; the umlaut lane stays for overrides | Active; narrowed 2026-09-12 by D-023 (#317) — the override lane is removed, the static-default rule stands; corrected 2026-12-31 — in a collision the shipped default stands, not the user's entry |
 | D-013 | In-place updates are replace-only; orphaned files from an older release survive | Active |
-| D-014 | Settings is part of the app: no unsaved-changes guard, one exit, one lane | Active; narrowed 2026-09-06 (#239) — the silent language write is corruption-gated; extended 2026-09-07 (#271) — every save restarts, the keyless close branch is gone. Retires D-005 |
+| D-014 | Settings is part of the app: no unsaved-changes guard, one exit, one lane | Active; narrowed 2026-09-06 (#239) — the silent language write is corruption-gated; extended 2026-09-07 (#271) — every save restarts, the keyless close branch is gone; narrowed 2026-09-19 by D-026 — a save replaces an invalid `ui.language`. Retires D-005 |
 | D-015 | The settings app defaults to English; German is an explicit opt-in | Superseded 2026-12-10 by D-033 (#349) — German again on a German Windows display language; a stored choice still wins |
 | D-016 | The Windows app icon is the pixel mark on a hard-cornered dark-grey tile | Active |
 | D-017 | API keys come from the install directory's `.env` only | Active; 2026-11-17 addendum (#343) — the rule covers `ELEVENLABS_API_KEY` too |
@@ -693,6 +693,10 @@ it the next time it starts — but only where nothing is configured:
   Precedence (config > memory > default), the carousel's walk from the resolved engine
   in lineup order and the memory-write rules are untouched; a keyless built-in default
   falls through like any keyless start (D-032).
+- **2026-12-31 note (D-026, D-028).** Two things this entry says about the settings app
+  no longer hold. A save does not leave an invalid `defaults.api` as found: it backs the
+  file up and removes the value (D-026). And the app only reads the engine memory, it
+  never writes it (D-028).
 
 Do not reintroduce: writing `personal_settings.json` from the running tool;
 persisting the carousel's fall-through engine; a "default"-worded fallback note on
@@ -1070,6 +1074,10 @@ an accident and quietly undone.
   it, unchanged and still registrable. A user who happened to bind `ctrl+alt+t` to a
   different action keeps their binding: `apply_hotkey_overrides` drops the colliding
   self-test default with one warning in `thoughtborne.log` -- never a failed start.
+
+  *Corrected 2026-12-31: the last case is the other way round. The shipped default
+  stands and the user's entry is ignored with the warning, as D-034 describes it. So a
+  new default can take a combo away from a user who had bound it to another action.*
 - **Accepted trade-offs.** A global hotkey swallows `Ctrl+Alt+T` system-wide while the
   tool runs, costing MS Office its (TM) shortcut and Photoshop its Free-Transform-copy;
   the self-test is a rare, deliberate action and the combo is remappable. AltGr is
@@ -1240,6 +1248,9 @@ invalid-value rule, instead of being normalized). Respects D-008 -- the engine m
 displaying-vs-selecting logic is untouched. Respects D-009 -- the single-window guard and
 focus-existing remedy stand. Does not touch D-001, D-003, D-004, D-006, D-007, D-010,
 D-011, or D-012 (D-005 is retired by step 3, not this step).
+
+*2026-12-31 note: since D-026, Save no longer leaves an invalid `ui.language` as found. It
+backs the file up and writes the language the window falls back to.*
 
 ---
 

@@ -159,14 +159,14 @@ Ein Update ersetzt die Dateien, die die neue Version mitbringt, und ergänzt die
 $env:THOUGHTBORNE_INSTALL_DIR = 'D:\Tools\Thoughtborne'
 ```
 
-Danach gehen Updates in diesen Ordner, und das Startmenü startet die Installation dort. Keys, Einstellungen und Aufnahmen verschiebt das Setup nicht von einem Ordner in den anderen. Du brauchst die Zeile in diesen Fällen:
+Danach gehen Updates in diesen Ordner, und das Startmenü startet die Installation dort. Hast du eine Kopie im Autostart-Ordner angelegt, startet sie nach einem Ordnerwechsel weiter die alte Installation. Ersetze sie dann durch eine neue. Keys, Einstellungen und Aufnahmen verschiebt das Setup nicht von einem Ordner in den anderen. Du brauchst die Zeile in diesen Fällen:
 
 - Du installierst zum ersten Mal in einen eigenen Ordner.
 - Du aktualisierst von Version 1.3.0 oder älter. Diese Versionen haben nicht nachgesehen, wo deine Installation liegt. Ohne die Variable legte ein Update eine zweite, leere Installation im Standardordner an, auch beim Doppelklick auf die `setup.bat` in deinem eigenen Ordner.
 - Du hast deinen Ordner verschoben, Thoughtborne deinstalliert oder Windows neu installiert. Dann findet das Setup den Ordner nicht mehr von selbst.
 - Du willst in einen anderen Ordner wechseln. Für den Standardordner gibst du als Pfad `"$env:LOCALAPPDATA\Programs\Thoughtborne"` ein, mit den doppelten Anführungszeichen.
 
-Schienen nach einem früheren Update deine Keys, Einstellungen und Aufnahmen verschwunden, liegen sie weiterhin in deinem eigenen Ordner, und die Zeile oben bringt dich dorthin zurück. Was du mit der zweiten Installation diktiert hast, liegt unter `%LOCALAPPDATA%\Programs\Thoughtborne` im Ordner `history`. Sieh dort nach, bevor du diese Installation löschst.
+Schienen nach einem früheren Update deine Keys, Einstellungen und Aufnahmen verschwunden, liegen sie weiterhin in deinem eigenen Ordner, und die Zeile oben bringt dich dorthin zurück. Was du mit der zweiten Installation diktiert hast, liegt unter `%LOCALAPPDATA%\Programs\Thoughtborne` im Ordner `history`. Sieh dort nach, bevor du die zweite Installation löschst. Lösch dafür ihren Ordner im Explorer und nicht über „Installierte Apps“: Dieser Eintrag gehört jetzt zu deinem eigenen Ordner.
 
 ## Die Einstellungs-App
 

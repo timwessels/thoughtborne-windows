@@ -159,14 +159,14 @@ An update replaces the files the new release carries and adds the ones it gained
 $env:THOUGHTBORNE_INSTALL_DIR = 'D:\Tools\Thoughtborne'
 ```
 
-After that, updates go to this folder, and the Start menu starts the installation there. Setup does not move keys, settings or recordings from one folder to another. You need the line in these cases:
+After that, updates go to this folder, and the Start menu starts the installation there. If you made a copy in the Startup folder, it still starts the old installation after a change of folder. Replace it with a new copy then. Setup does not move keys, settings or recordings from one folder to another. You need the line in these cases:
 
 - You are installing into a folder of your own for the first time.
 - You are updating from version 1.3.0 or older. Those versions did not check where your installation is. Without the variable, an update created a second, empty installation in the default folder, even when you double-clicked `setup.bat` in your own folder.
 - You have moved your folder, uninstalled Thoughtborne or reinstalled Windows. Setup then no longer finds the folder by itself.
 - You want to change to another folder. For the default folder, enter `"$env:LOCALAPPDATA\Programs\Thoughtborne"` as the path, with the double quotes.
 
-If your keys, settings and recordings seemed to be gone after an earlier update, they are still in your own folder, and the line above takes you back to it. Anything you dictated with the second installation is in `%LOCALAPPDATA%\Programs\Thoughtborne`, in the folder `history`. Look there before you delete that installation.
+If your keys, settings and recordings seemed to be gone after an earlier update, they are still in your own folder, and the line above takes you back to it. Anything you dictated with the second installation is in `%LOCALAPPDATA%\Programs\Thoughtborne`, in the folder `history`. Look there before you delete the second installation. To delete it, remove its folder in Explorer, not through Installed apps: that entry now belongs to your own folder.
 
 ## The settings app
 

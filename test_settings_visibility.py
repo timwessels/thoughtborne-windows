@@ -91,7 +91,7 @@ back (green). A mirror scene sets the probe to German under an English window: t
 reset must write "de" (D-033, D-020 addendum), and a forced "en" -- the literal the
 reset wrote before D-033, invisible off Windows otherwise -- is driven as a mutation
 and must turn the lane red. A confirmed reset
-over the healthy file puts the four managed keys back, leaves the vocabulary, the
+over the healthy file puts the managed settings back, leaves the vocabulary, the
 hand-tuned trigger and the .env alone, creates NO backup and reaches the restart
 handshake (stubbed -- unstubbed it would write a real restart signal and destroy the
 root mid-test). Over a file it cannot carry -- corrupt JSON and undecodable
@@ -1651,7 +1651,7 @@ def test_reset_with_display():
                   f"the confirmation over a healthy file used the wrong body: "
                   f"{shown[-1:]!r}")
 
-            # Confirming over the healthy asymmetric file: the four managed facts
+            # Confirming over the healthy asymmetric file: the managed settings
             # land as the FORCED values, the hand-written content and the .env
             # do not move, NO backup appears (a reset over valid values is
             # instruction, not loss -- D-026), and the restart handshake fires
