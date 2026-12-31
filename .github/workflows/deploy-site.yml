@@ -40,7 +40,7 @@ jobs:
           REF: ${{ github.ref }}
         run: echo "::warning::Deploying from $REF — production will carry this ref's docs/"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Preflight the checkout before anything can mirror
         run: |
