@@ -75,6 +75,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than Soniox. The release note on the start pages also names the speed improvements,
   adds that English comes out in very good quality too, says the free route is Whisper
   through Groq, and sets its two key phrases in bold.
+- **The log no longer contains dictated text or window titles.** `thoughtborne.log` used to
+  hold the beginning of every transcript, so a short dictation was in it completely, and
+  the titles of the windows involved in an insert. Now it says what the tool did: times,
+  lengths, results, file names, window classes and program names. The full text of a
+  dictation is in `history/`. When the last text is inserted again, the log now also names
+  the recording it came from. Log files written before the update stay as they are. To get
+  rid of the excerpts in them, exit the tool, close its settings window and delete
+  `thoughtborne.log` and its numbered copies (`thoughtborne.log.1` and so on). See D-036
+  (#170, #42).
 
 ### Removed
 
@@ -155,6 +164,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `assets/logo/make_pixel_svg.py`, now writes every SVG form of the pixel logo (the
   README header, the site hero, the favicon), and a new ladder driver,
   `test_pixel_svg.py`, holds each of them to the console's masthead.
+- **A log that cannot be written no longer disturbs a dictation.** On a full disk, or when
+  another program held the log open just as it had reached its size limit, writing a line
+  could fail in the middle of a hotkey, a recording or an insert. Now such a line is
+  dropped, and logging resumes by itself once the cause is gone. While another program
+  holds the full log open, no line is lost: the log grows past its limit until it can start
+  a new file. Found by tests, not seen in use (#170).
+- **An API key with a space inside its quotes works.** With `KEY="abc "` in `.env`, every
+  request to ElevenLabs, Groq and the file-based Soniox engine failed, and the error message
+  wrote the key into the log. Now the space is removed (#170).
 
 ## [1.3.0] - 2026-11-25
 

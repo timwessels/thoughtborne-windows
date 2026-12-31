@@ -160,6 +160,22 @@ def _error_provider(transcriber) -> str:
     return "Groq" if isinstance(transcriber, GroqTranscriber) else "Soniox"
 
 
+class _LogFileHandler(RotatingFileHandler):
+    """The log file. A line that cannot be written is dropped and never disturbs the
+    code that logs it (D-036). The base class would report the failure on sys.stderr,
+    which StreamToLogger feeds back into this handler: every log call would then raise
+    RecursionError into its caller, or hang."""
+
+    def handleError(self, record):
+        pass
+
+    def doRollover(self):
+        try:
+            super().doRollover()
+        except OSError:
+            pass    # another program holds the file: emit() reopens it, and it grows on
+
+
 class DroppingQueueHandler(QueueHandler):
     """QueueHandler that drops the newest record when the queue is full instead
     of letting the base emit() fall into handleError(), which writes a traceback
@@ -227,11 +243,12 @@ formatter = logging.Formatter(LOG_FORMAT, datefmt=LOG_DATE_FORMAT)
 
 # Rotating file handler (rotates at 10MB, keeps 3 backups)
 # File gets ALL logs including DEBUG
-file_handler = RotatingFileHandler(
+file_handler = _LogFileHandler(
     LOG_FILE,
     maxBytes=LOG_MAX_BYTES,
     backupCount=LOG_BACKUP_COUNT,
-    encoding='utf-8'
+    encoding='utf-8',
+    delay=True      # opened by the first line, so a locked log cannot stop the start
 )
 file_handler.setLevel(logging.DEBUG)  # File: everything
 file_handler.setFormatter(formatter)
@@ -1278,8 +1295,7 @@ class ThoughtborneApp:
 
             if result:
                 self.output_manager.update_last_transcript(result)
-                preview = result[:200] + "..." if len(result) > 200 else result
-                logger.info(f"Test transcription successful ({len(result)} chars): {preview}")
+                logger.info(f"Test transcription successful ({len(result)} chars)")
 
                 # Add to output queue with negative sequence number
                 test_task = TranscriptionTask(

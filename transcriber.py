@@ -516,8 +516,6 @@ class GroqTranscriber(AbstractTranscriber):
                     cleaned = text.rstrip()[:-len(pattern)].rstrip()
                     if cleaned and len(cleaned) > 10:
                         logger.debug(f"Removed Groq hallucination: '{pattern}' at end")
-                        logger.debug(f"Original ending: ...'{original[-50:] if len(original) > 50 else original}'")
-                        logger.debug(f"Cleaned to: ...'{cleaned[-50:] if len(cleaned) > 50 else cleaned}'")
                         return cleaned
             return None
 
@@ -550,8 +548,6 @@ class GroqTranscriber(AbstractTranscriber):
             phrase_cleaned = phrase_pass(transcript)
             if phrase_cleaned is not None:
                 return phrase_cleaned
-            logger.debug(f"Original ending: ...'{original[-30:]}'")
-            logger.debug(f"Cleaned to: ...'{transcript[-30:]}'")
 
         return transcript
     
@@ -589,7 +585,7 @@ class GroqTranscriber(AbstractTranscriber):
             
             # Groq returns text directly when response_format="text"
             text = transcription.strip()
-            logger.debug(f"Transcribed text ({len(text)} chars): {text[:100]}...")
+            logger.debug(f"Transcribed text ({len(text)} chars)")
             
             # Clean hallucinations
             text = self._clean_groq_hallucinations(text)
@@ -791,7 +787,7 @@ class SonioxAsyncTranscriber(AbstractTranscriber):
 
             elapsed = time.time() - start_time
             logger.info(f"Soniox async transcription successful in {elapsed:.2f}s", extra=FILE_ONLY)
-            logger.debug(f"Transcribed text ({len(text)} chars): {text[:100]}...")
+            logger.debug(f"Transcribed text ({len(text)} chars)")
 
             # Clean fillers
             text = self._remove_spoken_fillers(text)
@@ -1107,7 +1103,7 @@ class SonioxLiveTranscriber(AbstractTranscriber):
 
         text = self._remove_spoken_fillers("".join(self._final_tokens).strip())
         logger.info(f"Soniox Live transcription finalized in {time.time() - start_time:.2f}s", extra=FILE_ONLY)
-        logger.debug(f"Transcribed text ({len(text)} chars): {text[:100]}...")
+        logger.debug(f"Transcribed text ({len(text)} chars)")
         return text
 
     def test_transcription(self, test_file_path: str) -> Optional[str]:
@@ -1224,7 +1220,7 @@ class ElevenLabsTranscriber(AbstractTranscriber):
 
             elapsed = time.time() - start_time
             logger.info(f"ElevenLabs transcription successful in {elapsed:.2f}s", extra=FILE_ONLY)
-            logger.debug(f"Transcribed text ({len(text)} chars): {text[:100]}...")
+            logger.debug(f"Transcribed text ({len(text)} chars)")
 
             return self._remove_spoken_fillers(text)
 

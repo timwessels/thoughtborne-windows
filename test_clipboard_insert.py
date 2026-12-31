@@ -30,6 +30,9 @@ What it pins:
   - A modifier held past the wait leaves the clipboard and the keyboard untouched.
   - The same check again right before Ctrl+V: a modifier pressed after the copy and
     still down sends nothing and leaves the transcript on the clipboard (#345).
+  - The log never quotes the dictation or anything the clipboard held, checked after
+    every insert on every route; it names a window's class and program, never its
+    title (D-036).
 
 The cases assert on the copies and sends, on what the target ends up holding, on the
 outcome and on the verdict line; waits only where the timing is the point. For those,
@@ -44,7 +47,8 @@ it processes the keystroke, so a clipboard restored too early shows up as the wr
 text in the target. A case says per Ctrl+V when it lands, or that it never does.
 
 The Win32 diagnostics left in place (`_clipboard_diag`, `_describe_hwnd`) run against
-the null DLL of `test_typed_cap_wiring.py`, where every call answers 0.
+the null DLL of `test_typed_cap_wiring.py`, where every call answers 0. Only the case
+about window titles gives them windows that answer.
 """
 import contextlib
 import ctypes
@@ -52,6 +56,7 @@ import logging
 import sys
 import threading
 import types
+from unittest import mock
 
 
 # ---- import the Windows-only module off Windows (as in test_typed_cap_wiring.py) ----
@@ -238,6 +243,10 @@ class InsertRig:
             oh.logger.removeHandler(capture)
             oh.logger.setLevel(level)
             self.log = capture.messages
+        # Whatever the case is about: no content in the log (D-036).
+        log = "\n".join(self.log)
+        for text in {TRANSCRIPT, *(content for _, content in self.clipboard)}:
+            assert text[:10] not in log, f"the log quotes {text!r}"
 
 
 def assert_inserted(rig, sends, landed=True):
@@ -258,6 +267,30 @@ def test_the_transcript_is_pasted_before_the_clipboard_is_restored():
     assert_inserted(rig, sends=1)
     assert rig.received() == TRANSCRIPT, f"the target received {rig.received()!r}"
     assert "INCONCLUSIVE" in rig.verdict(), rig.verdict()
+
+
+def test_the_log_names_class_and_program_but_no_window_title():
+    """The title is there to be read, and no line of the whole insert has it."""
+    def answers(text, at):
+        def fill(*args):
+            args[at].value = text
+            return 1
+        return fill
+
+    windows = _AnyCallable()
+    vars(windows).update(
+        GetForegroundWindow=lambda: FOCUS, GetClipboardOwner=lambda: FOCUS,
+        GetOpenClipboardWindow=lambda: FOCUS, GetClassNameW=answers("Notepad", 1),
+        GetWindowTextW=answers("Letter to Ann", 1))
+    system = _AnyCallable()
+    vars(system).update(OpenProcess=lambda *a: 1,
+                        QueryFullProcessImageNameW=answers("C:\\Apps\\notepad.exe", 2))
+    with mock.patch.multiple(oh, _diag_user32=windows, _diag_kernel32=system):
+        rig = InsertRig(BROWSER).run()
+    assert_inserted(rig, sends=1)
+    log = "\n".join(rig.log)
+    assert "foreground=[Notepad|notepad.exe]" in log, log
+    assert "Letter" not in log, log
 
 
 def test_a_paste_that_lands_is_sent_once():
@@ -478,6 +511,7 @@ def test_no_enter_when_the_typing_failed():
 
 CASES = [
     test_the_transcript_is_pasted_before_the_clipboard_is_restored,
+    test_the_log_names_class_and_program_but_no_window_title,
     test_a_paste_that_lands_is_sent_once,
     test_a_slow_text_control_gets_time_not_a_second_paste,
     test_a_paste_that_did_not_land_is_sent_again_before_the_restore,

@@ -635,9 +635,11 @@ ENGINE_TOKENS = {
 
 # ===== API KEYS =====
 # From the install directory's .env only -- never the process environment (D-017).
-GROQ_API_KEY = _ENV_VALUES.get('GROQ_API_KEY')
-SONIOX_API_KEY = _ENV_VALUES.get('SONIOX_API_KEY')
-ELEVENLABS_API_KEY = _ENV_VALUES.get('ELEVENLABS_API_KEY')
+# Trimmed: with a space at its edge the HTTP library refuses the key and quotes it in its
+# error message, which is logged (D-036).
+GROQ_API_KEY = _ENV_VALUES.get('GROQ_API_KEY', '').strip()
+SONIOX_API_KEY = _ENV_VALUES.get('SONIOX_API_KEY', '').strip()
+ELEVENLABS_API_KEY = _ENV_VALUES.get('ELEVENLABS_API_KEY', '').strip()
 
 # ===== CONNECT LIMIT, ALL ENGINES (#352) =====
 # How long an engine tries to connect before it reports "no connection". It counts per

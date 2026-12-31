@@ -58,7 +58,6 @@ _diag_user32.GetForegroundWindow.restype = wintypes.HWND
 _diag_user32.CountClipboardFormats.restype = ctypes.c_int
 _diag_user32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
 _diag_user32.GetClassNameW.argtypes = [wintypes.HWND, ctypes.c_wchar_p, ctypes.c_int]
-_diag_user32.GetWindowTextW.argtypes = [wintypes.HWND, ctypes.c_wchar_p, ctypes.c_int]
 _diag_user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
 _diag_kernel32.OpenProcess.restype = wintypes.HANDLE
 _diag_kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
@@ -75,18 +74,13 @@ _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
 
 def _describe_hwnd(hwnd) -> str:
-    """Best-effort 'class|title|process' description of a window handle.
-
-    Cross-process GetWindowTextW reads the cached title (no SendMessage),
-    so this cannot hang on an unresponsive window.
-    """
+    """Best-effort 'class|process' description of a window handle. Never the title:
+    it can name a document, a mail or a chat partner (D-036)."""
     if not hwnd:
         return "none"
     try:
         cls_buf = ctypes.create_unicode_buffer(64)
         _diag_user32.GetClassNameW(hwnd, cls_buf, 64)
-        title_buf = ctypes.create_unicode_buffer(64)
-        _diag_user32.GetWindowTextW(hwnd, title_buf, 64)
         pid = wintypes.DWORD()
         _diag_user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         exe = "?"
@@ -103,8 +97,7 @@ def _describe_hwnd(hwnd) -> str:
                     exe = path_buf.value.rsplit("\\", 1)[-1]
             finally:
                 _diag_kernel32.CloseHandle(hproc)
-        title = title_buf.value[:30]
-        return f"[{cls_buf.value}|{title}|{exe}]"
+        return f"[{cls_buf.value}|{exe}]"
     except Exception:
         return "[?]"
 
@@ -410,6 +403,7 @@ class OutputManager:
         # What a stop key inserts outside a recording: the text of the recording
         # numbered last, or "" while that one has none (#353).
         self.last_transcript = ""       # guarded by sequence_lock
+        self.last_transcript_seq = None     # its number, for the log (none for a self-test)
 
         self.transcript_history: Deque[str] = deque(maxlen=TRANSCRIPT_HISTORY_SIZE)
         self.history_lock = threading.Lock()
@@ -467,25 +461,22 @@ class OutputManager:
         with self.sequence_lock:
             if sequence_number in (None, self.sequence_counter - 1):
                 self.last_transcript = text
+                self.last_transcript_seq = sequence_number
 
         with self.history_lock:
             self.transcript_history.append(text)
 
-    def get_last_transcript(self) -> str:
-        """Get the last transcript (thread-safe)"""
-        with self.sequence_lock:
-            return self.last_transcript
-
     def insert_last_transcript(self, use_clipboard: bool = False, wait_for_keys: List[str] = None, send_after_insert: bool = False) -> bool:
         """Insert the last transcript via the queue. Returns False when there is none."""
-        transcript = self.get_last_transcript()
+        with self.sequence_lock:
+            transcript, source_seq = self.last_transcript, self.last_transcript_seq
 
         if transcript:
             mode = "Clipboard" if use_clipboard else "Keyboard"
             send_info = " + Send" if send_after_insert else ""
             # Use negative sequence number for immediate tasks
             seq_num = self.get_next_immediate_sequence_number()
-            logger.debug(f"Inserting last text via queue (Seq: {seq_num}, Length: {len(transcript)}, Mode: {mode}{send_info})")
+            logger.debug(f"Inserting last text via queue (Seq: {seq_num}, Length: {len(transcript)}, Mode: {mode}{send_info}, Text of seq: {source_seq})")
 
             task = TranscriptionTask(
                 sequence_number=seq_num,
@@ -613,7 +604,7 @@ class OutputManager:
 
             # Copy text to clipboard
             pyperclip.copy(text)
-            logger.debug(f"Text copied to clipboard ({len(text)} chars): '{text[:50]}{'...' if len(text) > 50 else ''}'")
+            logger.debug(f"Text copied to clipboard ({len(text)} chars)")
             _clipboard_diag("post-copy")
 
             # Stale-paste-gate workaround (#29): after non-text content the

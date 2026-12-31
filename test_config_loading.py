@@ -1096,6 +1096,7 @@ _ENV_PROBE = (
     "print('NEWVARS', ','.join(esc(n) for n in sorted(set(os.environ) - before)) or '-');"
     "print('GROQ', esc(config.GROQ_API_KEY) if config.GROQ_API_KEY else '-');"
     "print('SONIOX', esc(config.SONIOX_API_KEY) if config.SONIOX_API_KEY else '-');"
+    "print('ELEVENLABS', esc(config.ELEVENLABS_API_KEY) if config.ELEVENLABS_API_KEY else '-');"
     "print('OPTOUT', config.ALLOW_SECOND_INSTANCE)"
 )
 
@@ -1209,6 +1210,10 @@ def test_env_loading_subprocess():
     # (label, file bytes or None for "no .env", warnings, fragment, GROQ, SONIOX)
     cases = [
         ("utf-8", _ENV_GOOD, 0, None, "dummy-a", "dummy-b"),
+        # A space inside the quotes: the HTTP library refuses the key and quotes it in
+        # its error, which went to the log (D-036).
+        ("padded in quotes", b'GROQ_API_KEY=" dummy-a "\nSONIOX_API_KEY="dummy-b "\n'
+         b'ELEVENLABS_API_KEY=" dummy-c "\n', 0, None, "dummy-a", "dummy-b"),
         ("bom", b"\xef\xbb\xbf" + _ENV_GOOD, 1, "BOM", "dummy-a", "dummy-b"),
         ("cp1252", '# Schlüssel\nGROQ_API_KEY=dummy-a\n'.encode("cp1252"),
          1, "Could not load", "-", "-"),
@@ -1266,6 +1271,10 @@ def test_env_loading_subprocess():
                       f".env {label}: config.{name} is {got!r}, expected {want!r}"
                       + (" -- an ancestor directory's .env is being picked up again"
                          if (got or "").startswith("ancestor-") else ""))
+            if label == "padded in quotes":
+                got = reported.get("ELEVENLABS")
+                check(got == "dummy-c", f".env {label}: config.ELEVENLABS_API_KEY is "
+                                        f"{got!r}, expected 'dummy-c'")
             if label == "bom":
                 # Parity on the very bytes just written: what the settings app reads out
                 # of this file is what the tool ends up with (D-002 -- the two must never

@@ -52,6 +52,7 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-033 | The settings app opens in German on a German Windows display language, English otherwise; a stored choice wins | Active; supersedes D-015, amends D-020 |
 | D-034 | Pause: a sub-state of the running recording on `Ctrl+Alt+P`; the start key resumes | Active; 2026-12-30 addendum (#251) — ending the live session no longer makes a resume wait; 2026-12-31 addendum (#119) — the silence diagnostic gave way to the microphone alarm (D-035) |
 | D-035 | The tool's one sound: three short tones when the microphone delivers nothing | Active |
+| D-036 | The log records events, not content: no dictated text, no window titles, no switch | Active |
 
 ---
 
@@ -2471,3 +2472,39 @@ discussion citing this entry.
 
 Respects D-001 (what is stored and retried is unchanged) and D-034 (pausing itself
 still makes no sound).
+
+## D-036 — The log records events, not content: no dictated text, no window titles, no switch
+
+Decided 2026-12-30 (#170, #42). That no dictated text belongs in the log is the
+maintainer's decision. Dropping the window titles and having no switch follow from the
+evidence in #170.
+
+`thoughtborne.log` says what the tool did, not what the user said or was working on.
+Times, order, lengths, results, file names, engine, sequence number, window class and
+program name belong in it, and so do errors with their traceback and the provider's
+message. Dictated text, clipboard content, window titles and API keys do not, not even in
+part. The one trace of speech is the hesitation sound or stock phrase that a filter names
+when it removes it. This holds for every line added later; `test_dictation_path.py`
+checks the log after each of its cases.
+
+**Why.** The log is the main tool for finding bugs, and a user may one day attach it to a
+public issue. Past bug hunts (#29, #225, #345) were solved with lengths, times, order,
+window class and program name. A dictation can still be followed from its start to its
+files in `history/` and to the insert.
+
+**The price.** A title once named the plugin behind a stray dialog (#255), and with
+several tabs in one program the log no longer tells which one received a text. A bug hunt
+that needs content adds the lines for its duration and takes them out again.
+
+**The log never disturbs a dictation.** A line that cannot be written is dropped without a
+report, because the report would go into the same file. A log that cannot be rotated grows
+past its limit instead of losing lines.
+
+**Not anonymous.** Program names, times, the microphone's name and paths stay, and a
+warning may quote a rejected settings value. The README says so.
+
+Deliberately not built: a setting that brings the excerpts back. It would protect only
+those who know it exists.
+
+Respects D-017: the `.env` reader stays literal, and the keys are trimmed where `config`
+takes them over. Supersedes nothing.

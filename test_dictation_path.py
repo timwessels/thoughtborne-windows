@@ -14,7 +14,8 @@ Soniox Live client with its thread. Only the edges are fakes:
   Microphone    PyAudio and its stream
   Window        the program in front: `keyboard`, `pyperclip`
   LiveService   the far end of Soniox Live's WebSocket
-  FileService   a file engine. The requests of the real ones are other drivers' ground.
+  FileService   a file engine. The requests of the real ones are other drivers' ground;
+                one case runs them behind a faked network, for what they log.
 
 Speech is a tone per letter. The microphone "speaks" a text, and the fake services read
 it back out of the audio that really reached them. So the text in the window proves by
@@ -33,6 +34,10 @@ or lost microphone sets off the alarm, once per recording (#119). The rescue
 cases carry the most weight, because a broken rescue shows in daily use only once a
 dictation is gone. The live cases come next: hardly anyone here dictates that way, so
 daily use would not show a mistake there.
+
+And the log (D-036): after every case it must hold nothing that was dictated or copied, so
+a debug line added later with an excerpt in it turns the case red that reaches it. Two
+more cases make the log unwritable and block its rotation; the dictation must not notice.
 
 Each case runs in a process of its own, so a failed one can neither disturb the next nor
 hang the run. Every wait is for a state, never for a time; PATIENCE only ends a wait
@@ -53,8 +58,10 @@ of three that are still being transcribed.
 """
 import ctypes
 import json
+import logging
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -68,6 +75,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
+import groq
+import httpx
 import numpy as np
 import soundfile as sf
 
@@ -129,6 +138,7 @@ PATIENCE = 20       # seconds until a wait counts as failed; no green run gets n
 # ---- speech ------------------------------------------------------------------------
 CLICK = "#"
 ALPHABET = CLICK + "abcdefghijklmnopqrstuvwxyz "
+SAID = ["what the user had copied"]     # nothing of this may get into the log (D-036)
 
 
 def speech(text, click=True):
@@ -139,6 +149,7 @@ def speech(text, click=True):
     An empty text is a second of silence."""
     if not text:
         return [bytes(2 * ah.CHUNK)] * 15
+    SAID.append(text)
     letters = text + text[-1] + (CLICK * 4 if click else "")
     if any(a == b for a, b in zip(text, text[1:])):
         raise ValueError(f"{text!r}: a doubled letter is heard as one")
@@ -231,7 +242,7 @@ class Window:
 
     def __init__(self):
         self.got = []
-        self.clipboard = "what the user had copied"
+        self.clipboard = SAID[0]
 
     def copy(self, text):
         self.clipboard = text
@@ -477,6 +488,14 @@ def offered_for_retry():
     return [heard_in(path) for path, _, _ in ah.recover_salvaged_recordings()]
 
 
+def in_the_log():
+    """What the log holds of anything dictated or copied, as pieces of ten letters. Shorter
+    ones would also match the log's own words."""
+    log = "".join(p.read_text(encoding="utf-8") for p in DISK.glob("thoughtborne.log*"))
+    return {text[at:at + 10] for text in SAID for at in range(max(1, len(text) - 9))
+            if text[at:at + 10] in log}
+
+
 def same(got, want, what):
     assert got == want, f"{what}\n    got   {got}\n    want  {want}"
 
@@ -555,6 +574,8 @@ def case_only_the_last_dictation_is_inserted_again():
     desk.dictate("", app.on_stop_recording_clipboard)
     desk.settle()
     same(desk.inserted_again(), [], "inserted after a silent recording")
+    same(re.findall(r"Text of seq: (\S+)\)", LOG.read_text(encoding="utf-8")),
+         ["0", "0", "1", "3"], "the recordings the log names for the texts inserted again")
 
 
 def case_an_older_dictation_done_first_is_not_inserted_again():
@@ -1125,6 +1146,79 @@ def case_a_stop_while_the_microphone_reconnects_delivers_the_recording():
          ["older words", "until it came back", "until it was gone"], "the archived audio")
 
 
+def case_no_engine_writes_the_text_to_the_log():
+    """The real file engines behind a faked network, each once for a dictation and once for
+    the self-test. Groq comes first with an end for each of its filters to cut off."""
+    ends = iter((" Vielen Dank.", " und", "", "", "", "", "", ""))
+    text = "Der rote Elefant tanzt im dunklen Garten"
+    SAID.append(text)
+
+    def answer(request):
+        path = request.url.path
+        if request.method == "POST" and not path.endswith(("/files", "/transcriptions")) \
+                or path.endswith(("/audio/transcriptions", "/transcript")):
+            answered = f"Ähm, {text}.{next(ends)}"
+            if "groq" in request.url.host:
+                return httpx.Response(200, text=answered)
+            return httpx.Response(200, json={"text": answered, "transcription_id": "t1"})
+        return httpx.Response(200, json={"id": "i1", "status": "completed"})
+
+    class Client(httpx.Client):
+        def __init__(self, **kw):
+            super().__init__(transport=httpx.MockTransport(answer), **kw)
+
+    desk = Desk()
+    sf.write(str(DISK / "test_audio.wav"), np.zeros(ah.RATE), ah.RATE)
+    with mock.patch.multiple(tr, GROQ_API_KEY="k", ELEVENLABS_API_KEY="k"), \
+            mock.patch.object(httpx, "Client", Client):
+        engines = [tr.GroqTranscriber(), tr.SonioxAsyncTranscriber(), tr.ElevenLabsTranscriber()]
+        engines[0].client = groq.Groq(api_key="k", http_client=Client())
+        for engine in engines[:1] + engines:
+            desk.app.transcriber = engine
+            desk.dictate("abcdefghijklm", desk.app.on_stop_recording_clipboard)
+            desk.settle()
+            desk.app.handle_test_transcription()
+            desk.settle()
+    same([arrived.rstrip(".") for _, arrived in desk.window.got], [text] * 8,
+         "what arrived in the window")
+
+
+def case_an_unwritable_log_disturbs_no_dictation():
+    desk = Desk()
+    sys.stderr = tb.StreamToLogger(tb._stdio_logger, logging.INFO)     # as the app runs
+    with tb.file_handler.lock:
+        tb.file_handler.stream.close()
+        tb.file_handler.stream = None
+        LOG.unlink()
+        LOG.mkdir()                             # nothing can be written there
+    desk.dictate("first words", desk.app.on_stop_recording_clipboard)
+    desk.settle()
+    LOG.rmdir()
+    desk.dictate("next words", desk.app.on_stop_recording_clipboard)
+    desk.settle()
+    same(desk.window.got, [("pasted", "first words"), ("pasted", "next words")],
+         "what arrived in the window")
+    same(LOG.read_text(encoding="utf-8").count(" inserted via clipboard"), 1,
+         "logged inserts, once the log can be written again")
+
+
+def case_a_log_that_cannot_be_rotated_loses_no_line():
+    desk = Desk()
+    sys.stderr = tb.StreamToLogger(tb._stdio_logger, logging.INFO)     # as the app runs
+    tb.file_handler.maxBytes = 1                # every line wants to rotate
+    tb.file_handler.rotator = mock.Mock(side_effect=PermissionError("held by another program"))
+    desk.dictate("first words", desk.app.on_stop_recording_clipboard)
+    desk.settle()
+    same(desk.window.got, [("pasted", "first words")], "what arrived in the window")
+    log = LOG.read_text(encoding="utf-8")
+    for line in ("application starting", "Recording started", "Archived as", "Text archived",
+                 "Text for sequence 0 inserted via clipboard"):
+        assert line in log, f"{line!r} is missing in the log"
+    tb.file_handler.rotator = None
+    tb.logger.info("rotates again")
+    same(LOG.read_text(encoding="utf-8").count("\n"), 1, "lines in the log after its rotation")
+
+
 CASES = {name.removeprefix("case_"): case for name, case in list(globals().items())
          if name.startswith("case_")}
 PENDING = {}    # case -> why it fails, and what it says when it fails for that reason
@@ -1138,6 +1232,7 @@ def run_here(name):
     failed = True
     try:
         CASES[name]()
+        same(in_the_log(), set(), "dictated or copied text in the log")
         failed = False
     except AssertionError as e:
         print(e)

@@ -360,7 +360,7 @@ def test_failed_start_owns_nothing_and_drops_the_last_transcript():
     try:
         app.output_manager.update_last_transcript("older words")
         _FakeApp._ptt_start_recording(app)
-        left = app.output_manager.get_last_transcript()
+        left = app.output_manager.last_transcript
     finally:
         app.output_manager.stop()
     assert app._ptt_owns_recording is False, "push-to-talk owns a recording that never began"
