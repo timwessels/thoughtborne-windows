@@ -78,7 +78,7 @@ The script installs [uv](https://docs.astral.sh/uv/) (a Python project manager) 
 
 **Updating.** Run the one-liner again, or `setup.bat` in the install folder — no manual download needed; your recordings, keys, and `personal_settings.json` are kept, code edits are not ([Updating](#updating)).
 
-**Uninstalling.** Thoughtborne registers itself like any other program: **Settings > Installed apps > Thoughtborne > Uninstall**. That removes the program files and the Start-menu entry and keeps your recordings, transcripts, and API key — unless you tick the box offering to delete them too. No admin rights.
+**Uninstalling.** Thoughtborne registers itself like any other program: **Settings > Installed apps > Thoughtborne > Uninstall**. That removes the program files, the Start-menu entry and, if you made one, its copy in the Startup folder. It keeps your recordings, transcripts, and API key — unless you tick the box offering to delete them too. No admin rights.
 
 **Already using a git clone?** The installer puts a *separate* copy under `%LOCALAPPDATA%\Programs\Thoughtborne`, with its own `.env`, `history/`, and `.venv` — it does not touch your existing data, and your clone keeps working unchanged (keep updating it with `git pull`). To move over, copy `.env`, `personal_settings.json`, and `history/` into the new folder first.
 
@@ -155,7 +155,7 @@ An update replaces the files the new release carries and adds the ones it gained
 
 ## The settings app
 
-Configuration has a graphical front door: a small settings app — one window that doubles as the first-run wizard and the everyday settings dialog, in German or English (switchable in the header). On a first start without any API key, Thoughtborne opens it automatically and walks you through its pages — transcription provider & API key (with a live "Test key" check), hotkeys (push-to-talk on or off, two one-click preset schemes, or capture any combo per action), startup & windows (the engine at startup, and pointers for the tray and admin-window routes), machine room (this installation: version, install folder, your two files, updating, license, and one control that resets the settings to the shipped defaults — your API keys and everything you hand-wrote in `personal_settings.json` stay). Later, once a key is stored, open the same window any time from the running tool with **`Ctrl+Alt+G`** — it is part of Thoughtborne, not a separate program. Saving reads **Save & restart**: it saves, restarts the tool for you, and the changes take effect right away — no need to remember to restart it yourself (a recording in progress is saved first and can be re-transcribed with the retry hotkey after the restart). That holds without a key too — the tool comes back and opens this window again until a key is entered. If the tool doesn't close in a few seconds it says so and leaves it running untouched; it never force-closes anything.
+Configuration has a graphical front door: a small settings app — one window that doubles as the first-run wizard and the everyday settings dialog, in German or English (switchable in the header). On a first start without any API key, Thoughtborne opens it automatically and walks you through its pages — transcription provider & API key (with a live "Test key" check), hotkeys (push-to-talk on or off, two one-click preset schemes, or capture any combo per action), startup & windows (the engine at startup, and pointers for starting with Windows, for the tray and for admin windows), machine room (this installation: version, install folder, your two files, updating, license, and one control that resets the settings to the shipped defaults — your API keys and everything you hand-wrote in `personal_settings.json` stay). Later, once a key is stored, open the same window any time from the running tool with **`Ctrl+Alt+G`** — it is part of Thoughtborne, not a separate program. Saving reads **Save & restart**: it saves, restarts the tool for you, and the changes take effect right away — no need to remember to restart it yourself (a recording in progress is saved first and can be re-transcribed with the retry hotkey after the restart). That holds without a key too — the tool comes back and opens this window again until a key is entered. If the tool doesn't close in a few seconds it says so and leaves it running untouched; it never force-closes anything.
 
 <p align="center"><img src="assets/screenshots/settings-provider.png" width="520" alt="The settings app on its Provider &amp; API key tab: first an explanation of what an API key is, then a card for Groq — the free lane — with a masked key field and Show and Test key buttons, and below it a card for Soniox, the quality lane."></p>
 
@@ -184,6 +184,17 @@ Start the tool — from the **Thoughtborne** Start-menu entry (if you used the i
 <summary><b>Tip — launch it from the keyboard</b></summary>
 
 If you installed with the one-liner or ZIP, the **Thoughtborne** entry is already in the Start menu — to start it with a key press, right-click it → **Properties** → click the **Shortcut key** field and press a free combo (`Ctrl+Alt+1` is free; none of the in-app hotkeys use it), and one press starts the tool. On a git clone there is no Start-menu entry yet: make a Windows shortcut to `Thoughtborne.bat`, keep it in the Start menu or on the Desktop (Windows honors shortcut keys only there), and give it the same shortcut key. Point that shortcut at `C:\Windows\System32\cmd.exe /c "C:\path\to\Thoughtborne.bat"` rather than the `.bat` directly — it starts identically, but the entry then also offers *Run as administrator* on right-click, which a shortcut pointing straight at a `.bat` never gets (the installer's own entry already uses this form). See the admin-window note under Troubleshooting.
+
+</details>
+
+<details>
+<summary><b>Tip — start it with Windows</b></summary>
+
+Press `Win+R`, type `shell:programs` and press Enter. In the folder that opens, copy the **Thoughtborne** entry and paste it into the **Startup** subfolder. Copy it rather than moving it, so the Start menu keeps its entry. From then on, Thoughtborne starts each time you sign in to Windows. To turn that off, delete the copy in **Startup**.
+
+On a git clone, there is no **Thoughtborne** entry to copy yet. Make a shortcut first, as described in the tip above, and copy that one into **Startup**.
+
+Started this way, Thoughtborne runs without administrator rights. To dictate into admin windows, close it and start it again as administrator, as described under [Troubleshooting](#troubleshooting). If the entry is set to always *Run as administrator*, clear that checkbox in the copy (right-click → **Properties** → **Advanced**); otherwise Windows may not start it at sign-in.
 
 </details>
 
@@ -300,6 +311,8 @@ No mouse software? The free [X-Mouse Button Control (XMBC)](https://www.highrez.
 **`winget` not found.** Install uv via the [official installer instructions](https://docs.astral.sh/uv/getting-started/installation/), or use the pip path.
 
 **The tool starts, but no audio / empty transcripts.** Check Windows microphone permission (Settings > Privacy & security > Microphone) and the default input device; `thoughtborne.log` records which input device was used.
+
+**With a Bluetooth headset, the start of a dictation is cut off.** When a recording starts, a Bluetooth headset usually has to switch from music to call mode first, and until it has, its microphone delivers no sound. This can take a second or more, while the console already shows the recording as running. Thoughtborne cannot shorten the switch. Either wait a moment before you speak, or choose a USB or built-in microphone as the default input device in Windows (Settings > System > Sound) and use the headset only for listening.
 
 **A hotkey does not register** (a `FAILED:` line in the startup log). Another program already owns that combination — global hotkeys are exclusive in Windows. Change the combo in the `hotkeys` block of `personal_settings.json` (`config.py` keeps the defaults) — see [Customization](#customization).
 

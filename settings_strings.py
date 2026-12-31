@@ -80,8 +80,8 @@ _EN = {
         "one-handed dictation. Keep it, or change any combo on the Hotkeys tab."),
     "welcome.step3.heading": "3 — Optional: Startup & windows",
     "welcome.step3.body": (
-        "Optional polish: which engine Thoughtborne starts on, and how to tuck the "
-        "console into the tray."),
+        "Optional polish: which engine Thoughtborne starts on, how to have it start "
+        "with Windows, and how to tuck the console into the tray."),
     "welcome.link.hotkeys": "▸ Hotkeys",
     "welcome.link.behavior": "▸ Startup & windows",
     "welcome.link.readme": "▸ Full README (opens in your browser)",
@@ -282,6 +282,27 @@ _EN = {
     "engine.desc.soniox": "excellent quality, slower",
     "engine.desc.groq-large": "good quality, fast, free",
     "engine.desc.groq": "decent quality, fastest, free",
+    "behavior.autostart.heading": "Start with Windows",
+    "behavior.autostart.body": (
+        "To have Thoughtborne start each time you sign in to Windows: press Win+R, "
+        "type shell:programs and press Enter. In the folder that opens, copy the "
+        "Thoughtborne entry and paste it into the \"Startup\" subfolder (copy it, "
+        "don't move it, so the Start menu keeps its entry). To turn this off, "
+        "delete the copy in \"Startup\"."),
+    "behavior.autostart.body2": (
+        "Started this way, Thoughtborne runs without administrator rights. For "
+        "admin windows, close it and start it again as administrator; see "
+        "\"Dictating into admin windows\" further down. If the entry is set to "
+        "always \"Run as administrator\", clear that checkbox in the copy "
+        "(right-click, \"Properties\", \"Advanced\"); otherwise Windows may not "
+        "start it at sign-in."),
+    "behavior.autostart.body3": (
+        "If you set Thoughtborne up from a git clone rather than with the "
+        "installer, there is no Thoughtborne entry to copy yet. The README tip "
+        "\"launch it from the keyboard\" shows how to make a shortcut."),
+    "behavior.autostart.link": "README — First run",
+    "url.autostart": ("https://github.com/timwessels/thoughtborne-windows/blob/"
+                      "main/README.md#first-run"),
     "behavior.tray.heading": "Console out of the taskbar (tray)",
     "behavior.tray.body": (
         "The console is a status monitor; dictation keeps working with the window "
@@ -523,8 +544,8 @@ _DE = {
         "jede Kombi anpassen."),
     "welcome.step3.heading": "3 – Optional: Start & Fenster",
     "welcome.step3.body": (
-        "Optionaler Feinschliff: mit welcher Engine Thoughtborne startet und wie "
-        "du die Konsole in den Tray schickst."),
+        "Optionaler Feinschliff: welche Engine beim Start läuft, wie Thoughtborne "
+        "mit Windows startet und wie du die Konsole in den Tray schickst."),
     "welcome.link.hotkeys": "▸ Hotkeys",
     "welcome.link.behavior": "▸ Start & Fenster",
     "welcome.link.readme": "▸ Vollständiges README (öffnet im Browser)",
@@ -734,6 +755,27 @@ _DE = {
     "engine.desc.soniox": "hervorragende Qualität, braucht länger",
     "engine.desc.groq-large": "gute Qualität, schnell, kostenlos",
     "engine.desc.groq": "ordentliche Qualität, am schnellsten, kostenlos",
+    "behavior.autostart.heading": "Mit Windows starten",
+    "behavior.autostart.body": (
+        "Damit Thoughtborne bei jeder Windows-Anmeldung von selbst startet: Win+R "
+        "drücken, shell:programs eingeben und Enter drücken. In dem Ordner, der sich "
+        "öffnet, den Eintrag „Thoughtborne“ kopieren und in den Unterordner "
+        "„Autostart“ einfügen (kopieren, nicht verschieben, sonst fehlt er im "
+        "Startmenü). Zum Abschalten die Kopie in „Autostart“ wieder löschen."),
+    "behavior.autostart.body2": (
+        "So gestartet läuft Thoughtborne ohne Administratorrechte. Für Admin-Fenster "
+        "beende es und starte es als Administrator neu; wie das geht, steht weiter "
+        "unten bei „In Admin-Fenster diktieren“. Ist beim Eintrag dauerhaft „Als "
+        "Administrator ausführen“ angehakt, nimm den Haken in der Kopie heraus "
+        "(Rechtsklick, „Eigenschaften“, „Erweitert“), sonst startet Windows sie bei "
+        "der Anmeldung womöglich nicht."),
+    "behavior.autostart.body3": (
+        "Hast du Thoughtborne als Git-Clone statt mit dem Installer eingerichtet, "
+        "gibt es noch keinen Eintrag „Thoughtborne“ zum Kopieren. Wie du eine "
+        "Verknüpfung anlegst, steht im README im Tipp „per Tastatur starten“."),
+    "behavior.autostart.link": "README – Der erste Start",
+    "url.autostart": ("https://github.com/timwessels/thoughtborne-windows/blob/"
+                      "main/README.de.md#der-erste-start"),
     "behavior.tray.heading": "Konsole aus der Taskleiste (Tray)",
     "behavior.tray.body": (
         "Die Konsole ist ein Status-Monitor; Diktieren funktioniert auch bei "

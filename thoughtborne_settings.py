@@ -1530,6 +1530,16 @@ class SettingsApp:
             rb.pack(anchor="w", padx=(sp(24), 0), pady=(sp(1), 0))
             self._engine_radios[a] = rb
 
+        # Second on the page, so its heading shows without scrolling even in the
+        # smallest window: people look for autostart on this tab (#185).
+        self._section(f, "behavior.autostart.heading", level="H2", pady=(sp(28), 0))
+        self._prose(f, "behavior.autostart.body").pack(fill="x", pady=(sp(2), sp(4)))
+        self._prose(f, "behavior.autostart.body2", surface="Muted.").pack(
+            fill="x", pady=(0, sp(4)))
+        self._prose(f, "behavior.autostart.body3", surface="Muted.").pack(
+            fill="x", pady=(0, sp(4)))
+        self._link(f, "behavior.autostart.link", "url.autostart").pack(anchor="w")
+
         # The 12-line tray wall is split into three digestible blocks (#155); the
         # third is the honest-limits caveat, so it is muted.
         self._section(f, "behavior.tray.heading", level="H2", pady=(sp(28), 0))

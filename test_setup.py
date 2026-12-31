@@ -911,11 +911,21 @@ def test_uninstall_removes_registry_key():
 
 
 def test_uninstall_removes_shortcuts():
-    text = read_text(UNINSTALL)
-    assert "Thoughtborne.lnk" in text, "uninstaller does not remove Thoughtborne.lnk"
-    assert "Thoughtborne Settings.lnk" in text, "uninstaller does not remove the Settings shortcut"
-    assert r"Start Menu\Programs" in text, "uninstaller does not target the Start-menu folder"
-    assert "Remove-Item" in text, "uninstaller has no Remove-Item for the shortcuts"
+    # Compare the parsed names, not substrings: 'Thoughtborne.lnk' is contained in
+    # 'Startup\Thoughtborne.lnk' (the user's autostart copy, #185), so a substring
+    # search would not notice that one of the two is gone.
+    code = "\n".join(ps_code_lines(UNINSTALL))
+    m = re.search(r"^function Remove-Shortcuts \{(.*?)^\}", code, re.S | re.M)
+    assert m, "function Remove-Shortcuts not found in uninstall.ps1"
+    body = m.group(1)
+    m = re.search(r"foreach\s*\(\$lnkName\s+in\s+@\((.*?)\)\)", body, re.S)
+    assert m, "Remove-Shortcuts: the list of shortcut names was not found"
+    found = set(re.findall(r"'([^']+)'", m.group(1)))
+    expected = {"Thoughtborne.lnk", "Thoughtborne Settings.lnk", r"Startup\Thoughtborne.lnk"}
+    assert found == expected, (f"Remove-Shortcuts: missing {sorted(expected - found)}, "
+                               f"unexpected {sorted(found - expected)}")
+    assert r"Start Menu\Programs" in body, "uninstaller does not target the Start-menu folder"
+    assert "Remove-Item" in body, "uninstaller has no Remove-Item for the shortcuts"
 
 
 def test_uninstall_running_guard():

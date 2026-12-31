@@ -78,7 +78,7 @@ Das Skript installiert [uv](https://docs.astral.sh/uv/) (einen Python-Projektman
 
 **Aktualisieren.** Den Einzeiler erneut ausführen oder `setup.bat` im Installationsordner — kein manueller Download nötig; Aufnahmen, Keys und `personal_settings.json` bleiben erhalten, Änderungen am Programmcode nicht ([Aktualisieren](#aktualisieren)).
 
-**Deinstallieren.** Thoughtborne registriert sich wie jedes andere Programm: **Einstellungen > Installierte Apps > Thoughtborne > Deinstallieren**. Das entfernt die Programmdateien und den Startmenü-Eintrag und behält Aufnahmen, Transkripte und API-Key — es sei denn, man setzt das Häkchen, das sie mitlöscht. Kein Adminrecht.
+**Deinstallieren.** Thoughtborne registriert sich wie jedes andere Programm: **Einstellungen > Installierte Apps > Thoughtborne > Deinstallieren**. Das entfernt die Programmdateien, den Startmenü-Eintrag und, falls angelegt, dessen Kopie im Autostart-Ordner. Aufnahmen, Transkripte und API-Key bleiben erhalten — es sei denn, man setzt das Häkchen, das sie mitlöscht. Kein Adminrecht.
 
 **Bereits einen Git-Clone in Benutzung?** Der Installer legt eine *separate* Kopie unter `%LOCALAPPDATA%\Programs\Thoughtborne` an, mit eigener `.env`, eigenem `history/` und eigenem `.venv` — die vorhandenen Daten bleiben unberührt, und der Clone läuft unverändert weiter (weiter mit `git pull` aktualisieren). Zum Umstieg zuerst `.env`, `personal_settings.json` und `history/` in den neuen Ordner kopieren.
 
@@ -155,7 +155,7 @@ Ein Update ersetzt die Dateien, die die neue Version mitbringt, und ergänzt die
 
 ## Die Einstellungs-App
 
-Die Konfiguration hat eine grafische Eingangstür: eine kleine Einstellungs-App — ein Fenster, das zugleich Erststart-Assistent und alltäglicher Einstellungsdialog ist, auf Deutsch oder Englisch (umschaltbar im Kopfbereich). Beim ersten Start ohne API-Key öffnet Thoughtborne sie automatisch und führt durch ihre Seiten — Transkriptionsanbieter & API-Key (mit Live-Prüfung „Key testen"), Hotkeys (Push-to-talk an oder aus, zwei Ein-Klick-Preset-Schemata oder jede Kombination pro Aktion per Tastendruck aufnehmen), Start & Fenster (die Engine beim Start, dazu Wegweiser für Tray und Admin-Fenster), Maschinenraum (diese Installation: Version, Installationsordner, die zwei eigenen Dateien, Aktualisieren, Lizenz und eine Schaltfläche, die die Einstellungen auf den Auslieferungszustand zurücksetzt — deine API-Keys und alles, was du selbst in die `personal_settings.json` geschrieben hast, bleiben). Später, sobald ein Key gespeichert ist, öffnest du dasselbe Fenster jederzeit aus dem laufenden Tool mit **`Ctrl+Alt+G`** — es ist Teil von Thoughtborne, kein eigenes Programm. Speichern heißt **Speichern & neu starten**: Es speichert, startet das Tool für dich neu, und die Änderungen greifen sofort — du musst nicht daran denken, es selbst neu zu starten (eine laufende Aufnahme wird vorher gesichert und lässt sich nach dem Neustart mit dem Wiederhol-Hotkey erneut transkribieren). Ohne Key gilt das genauso — das Tool kommt zurück und öffnet dieses Fenster wieder, bis ein Key eingetragen ist. Beendet sich das Tool nicht innerhalb weniger Sekunden, sagt sie das und lässt es unangetastet weiterlaufen; es wird nie etwas erzwungen geschlossen.
+Die Konfiguration hat eine grafische Eingangstür: eine kleine Einstellungs-App — ein Fenster, das zugleich Erststart-Assistent und alltäglicher Einstellungsdialog ist, auf Deutsch oder Englisch (umschaltbar im Kopfbereich). Beim ersten Start ohne API-Key öffnet Thoughtborne sie automatisch und führt durch ihre Seiten — Transkriptionsanbieter & API-Key (mit Live-Prüfung „Key testen"), Hotkeys (Push-to-talk an oder aus, zwei Ein-Klick-Preset-Schemata oder jede Kombination pro Aktion per Tastendruck aufnehmen), Start & Fenster (die Engine beim Start, dazu Wegweiser für den Start mit Windows, für Tray und Admin-Fenster), Maschinenraum (diese Installation: Version, Installationsordner, die zwei eigenen Dateien, Aktualisieren, Lizenz und eine Schaltfläche, die die Einstellungen auf den Auslieferungszustand zurücksetzt — deine API-Keys und alles, was du selbst in die `personal_settings.json` geschrieben hast, bleiben). Später, sobald ein Key gespeichert ist, öffnest du dasselbe Fenster jederzeit aus dem laufenden Tool mit **`Ctrl+Alt+G`** — es ist Teil von Thoughtborne, kein eigenes Programm. Speichern heißt **Speichern & neu starten**: Es speichert, startet das Tool für dich neu, und die Änderungen greifen sofort — du musst nicht daran denken, es selbst neu zu starten (eine laufende Aufnahme wird vorher gesichert und lässt sich nach dem Neustart mit dem Wiederhol-Hotkey erneut transkribieren). Ohne Key gilt das genauso — das Tool kommt zurück und öffnet dieses Fenster wieder, bis ein Key eingetragen ist. Beendet sich das Tool nicht innerhalb weniger Sekunden, sagt sie das und lässt es unangetastet weiterlaufen; es wird nie etwas erzwungen geschlossen.
 
 <p align="center"><img src="assets/screenshots/settings-provider.png" width="520" alt="Die Einstellungs-App im Reiter Provider &amp; API key: oben die Erklärung, was ein API-Key ist, darunter eine Karte für Groq — der kostenlose Weg — mit verdecktem Key-Feld und den Schaltflächen Show und Test key, darunter eine Karte für Soniox — der Qualitäts-Weg."></p>
 
@@ -184,6 +184,17 @@ Das Tool starten — über den Startmenü-Eintrag **Thoughtborne** (wer den Inst
 <summary><b>Tipp — per Tastatur starten</b></summary>
 
 Wer mit dem Einzeiler oder ZIP installiert hat, findet den Eintrag **Thoughtborne** bereits im Startmenü — um ihn per Tastendruck zu starten, Rechtsklick darauf → **Eigenschaften** → ins Feld **Tastenkombination** klicken und eine freie Kombination drücken (`Ctrl+Alt+1` ist frei; keiner der In-App-Hotkeys nutzt es), und ein Druck startet das Tool. Bei einem Git-Clone gibt es noch keinen Startmenü-Eintrag: eine Windows-Verknüpfung auf `Thoughtborne.bat` anlegen, im Startmenü oder auf dem Desktop ablegen (Windows berücksichtigt Tastenkürzel nur dort) und ihr dasselbe Kürzel geben. Diese Verknüpfung auf `C:\Windows\System32\cmd.exe /c "C:\Pfad\zu\Thoughtborne.bat"` statt direkt auf die `.bat` zeigen lassen — der Start ist identisch, aber der Eintrag bietet dann per Rechtsklick auch *Als Administrator ausführen* an, was eine Verknüpfung direkt auf die `.bat` nie bekommt (der Eintrag des Installers nutzt diese Form bereits). Siehe den Admin-Fenster-Hinweis unter Troubleshooting.
+
+</details>
+
+<details>
+<summary><b>Tipp — mit Windows starten</b></summary>
+
+`Win+R` drücken, `shell:programs` eingeben und Enter drücken. In dem Ordner, der sich öffnet, den Eintrag **Thoughtborne** kopieren und in den Unterordner **Autostart** einfügen. Wirklich kopieren, nicht verschieben, sonst fehlt der Eintrag im Startmenü. Von da an startet Thoughtborne bei jeder Windows-Anmeldung von selbst. Zum Abschalten die Kopie in **Autostart** wieder löschen.
+
+Bei einem Git-Clone gibt es noch keinen Eintrag **Thoughtborne** zum Kopieren. Dann zuerst eine Verknüpfung anlegen, wie im Tipp darüber beschrieben, und diese nach **Autostart** kopieren.
+
+So gestartet läuft Thoughtborne ohne Administratorrechte. Wer in Admin-Fenster diktieren will, beendet es und startet es als Administrator neu, wie unter [Troubleshooting](#troubleshooting) beschrieben. Ist beim Eintrag dauerhaft *Als Administrator ausführen* angehakt, den Haken in der Kopie herausnehmen (Rechtsklick → **Eigenschaften** → **Erweitert**), sonst startet Windows sie bei der Anmeldung womöglich nicht.
 
 </details>
 
@@ -300,6 +311,8 @@ Wenn du keine Maussoftware hast: Das kostenlose [X-Mouse Button Control (XMBC)](
 **`winget` nicht gefunden.** uv über die [offizielle Installationsanleitung](https://docs.astral.sh/uv/getting-started/installation/) installieren oder den pip-Weg nehmen.
 
 **Das Tool startet, aber kein Audio / leere Transkripte.** Mikrofon-Berechtigung in Windows prüfen (Einstellungen > Datenschutz und Sicherheit > Mikrofon) und das Standard-Eingabegerät; `thoughtborne.log` protokolliert, welches Eingabegerät genutzt wurde.
+
+**Mit einem Bluetooth-Headset fehlt der Anfang des Diktats.** Zu Beginn einer Aufnahme muss ein Bluetooth-Headset meist erst vom Musik- in den Telefonbetrieb umschalten, und so lange liefert sein Mikrofon keinen Ton. Das kann eine Sekunde oder länger dauern, während die Konsole die Aufnahme schon als laufend anzeigt. Verkürzen kann Thoughtborne das Umschalten nicht. Es hilft, vor dem Sprechen einen Moment zu warten. Oder du wählst in Windows (Einstellungen > System > Sound) ein USB- oder eingebautes Mikrofon als Standard-Eingabegerät und nutzt das Headset nur zum Hören.
 
 **Ein Hotkey registriert sich nicht** (eine `FAILED:`-Zeile im Start-Log). Ein anderes Programm besitzt die Kombination bereits — globale Hotkeys sind in Windows exklusiv. Die Kombination im `hotkeys`-Block der `personal_settings.json` ändern (`config.py` hält die Defaults) — siehe [Anpassung](#anpassung).
 

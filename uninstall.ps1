@@ -188,7 +188,9 @@ function Show-ConfirmDialog {
 
 function Remove-Shortcuts {
     $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
-    foreach ($lnkName in @('Thoughtborne.lnk', 'Thoughtborne Settings.lnk')) {
+    # Startup\ is where the README has users copy the entry to start the tool at
+    # sign-in (#185). That is its name on disk in every Windows display language.
+    foreach ($lnkName in @('Thoughtborne.lnk', 'Thoughtborne Settings.lnk', 'Startup\Thoughtborne.lnk')) {
         $lnk = Join-Path $startMenu $lnkName
         if (Test-Path -LiteralPath $lnk) {
             Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue

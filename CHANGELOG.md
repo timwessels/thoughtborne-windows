@@ -38,6 +38,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   inserted text (#28).** Until now every station was tested on its own, so a mistake
   between two of them went unnoticed. The new driver, `test_dictation_path.py`, also
   checks that a recording survives an exit, a crash, a failed save and a lost microphone.
+- **How to start Thoughtborne with Windows, and why a Bluetooth headset cuts off the start
+  of a dictation.** Neither was explained anywhere. To have the tool start at sign-in, copy
+  its Start-menu entry into the Startup folder of Windows. The READMEs and the *Startup &
+  windows* tab of the settings app describe the steps, for a git clone too, and
+  uninstalling removes that copy along with the Start-menu entry. Under Troubleshooting,
+  the READMEs explain why the headset comes in late and name two ways around it (#185).
 
 ### Changed
 
