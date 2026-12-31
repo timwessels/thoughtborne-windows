@@ -526,20 +526,18 @@ class AudioRecorder:
         # Drop diagnostic (Block 1.5): PyAudio read latency tracking.
         # A slow stream.read() (>100 ms; nominal ~64 ms at CHUNK=1024 / RATE=16000)
         # means the audio source did not deliver fresh samples in time — typically
-        # a BT profile switch, driver hiccup, or PyAudio internal stall. Distinct
-        # from send-latency (Block 1) which points at the network; read-latency
-        # points at the audio source.
+        # a BT profile switch, driver hiccup, or PyAudio internal stall.
         self._read_latency_max = 0.0
         self._read_latency_slow_count = 0
         self._read_latency_slow_total = 0.0
 
         # Drop diagnostic (Block 1.5): recording-loop iteration gap.
         # Measures wallclock time BETWEEN consecutive record_chunk() returns,
-        # i.e. the caller-side time (send_audio_chunk + sleep + any other work
-        # in recording_loop_thread). Nominal ~33 ms (sleep 10 + send <1 + tiny
-        # overhead). Gaps > 50 ms mean something blocked the loop OUTSIDE the
-        # read — slow WebSocket send (Block 1 tracks those separately) or GIL
-        # contention from the receiver thread.
+        # i.e. the caller-side time (sleep + any other work in
+        # recording_loop_thread). Nominal ~33 ms (sleep 10 + tiny overhead).
+        # Gaps > 50 ms mean something blocked the loop OUTSIDE the read, such as
+        # GIL contention from another thread. Never the network: a live session
+        # sends from a thread of its own (#251).
         self._loop_iteration_max = 0.0
         self._loop_iteration_slow_count = 0
         self._loop_iteration_slow_total = 0.0
@@ -944,8 +942,8 @@ class AudioRecorder:
         # Drop diagnostic: compare wallclock (from first received chunk) vs.
         # audio duration. With the start time anchored to the first chunk,
         # setup/warm-up overhead is excluded — a non-trivial gap now really
-        # means audio was lost during the recording (TCP backpressure stalls
-        # the recording loop, BT profile switch, etc.).
+        # means audio was lost during the recording (BT profile switch, a
+        # stalled driver, etc.).
         # A recording that had a pause is exempt (#350): its wallclock includes
         # the pause, so the comparison would report the pause as lost audio.
         if self.had_pause:
@@ -957,7 +955,7 @@ class AudioRecorder:
                 logger.warning(
                     f"Audio gap detected: Wallclock={wallclock_duration:.2f}s "
                     f"(from first chunk), Audio={duration:.2f}s, Gap={gap:.2f}s "
-                    f"(audio lost during recording — TCP backpressure or BT issue)"
+                    f"(audio lost during recording — BT profile switch or stalled driver)"
                 )
             else:
                 logger.debug(f"Audio/wallclock gap normal: {gap:.3f}s")
@@ -971,12 +969,7 @@ class AudioRecorder:
 
         # Block 1.5: log per-session read-latency and loop-iteration stats.
         # - Read-latency points at the audio source (PyAudio/BT/driver).
-        # - Loop-iteration-gap points at the caller side (send-block, GIL,
-        #   scheduling) — overlaps with Block 1's send-latency stats; a
-        #   loop-gap that is larger than the send-block sum reveals
-        #   non-send-related blocking.
-        # Together with Block 1's send-latency stats this triangulates where
-        # any audio loss originated.
+        # - Loop-iteration-gap points at the caller side (GIL, scheduling).
         if self._read_latency_max > 0:
             logger.info(
                 f"Session read-latency stats: "

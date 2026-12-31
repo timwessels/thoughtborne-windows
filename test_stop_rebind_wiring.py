@@ -55,6 +55,9 @@ What it pins:
     Live session, once, and every one of the five stop flows then hands the
     worker the Soniox file transcriber, while a file engine's handover does not
     change. What a pause does to the captured audio is test_audio_stall.py's.
+  - Every recording gets a live session of its own on its own audio, whether the
+    start key or push-to-talk began it, and none with a file engine. A session that
+    cannot start does not stop the recording (#251).
   - The two FILE_ONLY log lines that used to name shipped keys now name the
     effective combos (D-019).
   - A static guard that no literal `wait_for_keys=['...']` / `trigger_keys=['...']`
@@ -75,6 +78,7 @@ import threading
 import time
 import types
 from pathlib import Path
+from unittest import mock
 
 # ---- Windows-only / third-party modules the import chain needs, faked exactly
 # as in test_retry_marker_lifecycle.py: audio_handler pulls in msvcrt/pyaudio,
@@ -257,6 +261,7 @@ class _FakeAudio:
     set_paused = ah.AudioRecorder.set_paused
 
     def start_recording(self):
+        self.frames = []        # a new list per recording, as in the real one
         self.paused = self.had_pause = False
         self.is_recording = True
         return True
@@ -303,18 +308,19 @@ class _FakeTranscriber:
 
 
 class _FakeLive(_FakeTranscriber):
-    """A live engine whose session starts are counted, and whose session end can
-    look at the app (`on_cancel`)."""
+    """A live engine: each session is an object of its own (#251), kept here with the
+    audio it was given, and its end can look at the app (`on_cancel`)."""
     is_live = True
 
-    def __init__(self):
-        self.sessions = 0
+    def __init__(self, frames=None):
+        self.frames = frames
+        self.sessions = []
         self.cancels = 0
         self.on_cancel = lambda: None
 
-    def start_session(self):
-        self.sessions += 1
-        return True
+    def start_session(self, frames):
+        self.sessions.append(_FakeLive(frames))
+        return self.sessions[-1]
 
     def cancel_session(self):
         self.cancels += 1
@@ -348,6 +354,8 @@ class _FakeApp:
     on_stop_recording_send = tb.ThoughtborneApp.on_stop_recording_send
     on_stop_recording_no_insert = tb.ThoughtborneApp.on_stop_recording_no_insert
     on_cancel_recording = tb.ThoughtborneApp.on_cancel_recording
+    _ptt_start_recording = tb.ThoughtborneApp._ptt_start_recording
+    _start_live_session = tb.ThoughtborneApp._start_live_session
     _ptt_stop_and_insert = tb.ThoughtborneApp._ptt_stop_and_insert
     _ptt_insert_kwargs = tb.ThoughtborneApp._ptt_insert_kwargs
     retry_recording_thread = tb.ThoughtborneApp.retry_recording_thread
@@ -967,13 +975,49 @@ def test_stop_and_cancel_act_from_a_pause_as_from_a_recording():
     assert app.starts == [] and app.inserts == [], (app.starts, app.inserts)
 
 
-def test_pause_ends_the_live_session_exactly_once():
-    live = _FakeLive()
+def test_each_recording_gets_its_own_live_session_on_its_own_audio():
+    # Both start paths (#251). A list of an earlier recording would send that one's
+    # audio, or none.
+    engine = _FakeLive()
+    app = _FakeApp()
+    app.transcriber = engine
     with scheme():
-        app = _recording_with(live)
-        assert app._active_live_transcriber is live and live.sessions == 1
-        # Ending a session can take seconds on the listener thread, so capture
-        # has to be off, and the field clear, by the time it is called.
+        for start in (_FakeApp.on_start_recording, _FakeApp._ptt_start_recording,
+                      _FakeApp.on_start_recording):
+            start(app)
+            session = engine.sessions[-1]
+            assert app._active_live_transcriber is session, start.__name__
+            assert session.frames is app.audio_recorder.frames, start.__name__
+            _stop(app, 'stop_recording_clipboard')
+            assert app.starts[-1]['transcriber_override'] is session, start.__name__
+    assert len(engine.sessions) == 3, engine.sessions
+
+
+def test_a_recording_without_a_session_gets_no_older_one():
+    # A session can be left in the field when its recording ended by itself just as this
+    # one began (#251). Handed on, it would put the older dictation's text here.
+    broken = _FakeLive()
+    broken.start_session = mock.Mock(side_effect=RuntimeError("can't start new thread"))
+    with scheme():
+        for engine in (_FakeTranscriber(), broken):
+            for start in (_FakeApp.on_start_recording, _FakeApp._ptt_start_recording):
+                app = _FakeApp()
+                app.transcriber = engine
+                app._active_live_transcriber = _FakeLive()
+                start(app)
+                assert app.audio_recorder.is_recording, (engine, start.__name__)
+                _stop(app, 'stop_recording_clipboard')
+                got = app.starts[-1]['transcriber_override']
+                assert got in (None, engine), (engine, start.__name__, got)
+
+
+def test_pause_ends_the_live_session_exactly_once():
+    engine = _FakeLive()
+    with scheme():
+        app = _recording_with(engine)
+        live, = engine.sessions
+        assert app._active_live_transcriber is live
+        # Capture has to be off, and the field clear, by the time the session ends.
         seen = []
         live.on_cancel = lambda: seen.append((app.audio_recorder.paused,
                                               app._active_live_transcriber))
@@ -986,7 +1030,7 @@ def test_pause_ends_the_live_session_exactly_once():
         _FakeApp.on_pause_recording(app)
         _FakeApp.on_pause_recording(app)
         _FakeApp.on_cancel_recording(app)
-    assert (live.sessions, live.cancels) == (1, 1), (live.sessions, live.cancels)
+    assert (len(engine.sessions), live.cancels) == (1, 1), (engine.sessions, live.cancels)
 
 
 def test_paused_live_recording_goes_to_the_file_transcriber():
@@ -1007,8 +1051,9 @@ def test_paused_live_recording_goes_to_the_file_transcriber():
                     for _ in range(presses):
                         _FakeApp.on_pause_recording(app)
                     stop(app)
-                    expected = (app._fallback_async if engine.is_live and presses
-                                else engine)
+                    expected = (engine if not engine.is_live
+                                else app._fallback_async if presses
+                                else engine.sessions[0])
                     assert app.starts[-1]['transcriber_override'] is expected, \
                         (name, presses, engine.is_live)
                     assert app._active_live_transcriber is None, name
@@ -1124,6 +1169,8 @@ CASES = [
     test_start_key_resumes_a_paused_recording,
     test_start_key_in_a_toggle_pair_stops_paused_or_not,
     test_stop_and_cancel_act_from_a_pause_as_from_a_recording,
+    test_each_recording_gets_its_own_live_session_on_its_own_audio,
+    test_a_recording_without_a_session_gets_no_older_one,
     test_pause_ends_the_live_session_exactly_once,
     test_paused_live_recording_goes_to_the_file_transcriber,
     test_unavailable_file_transcriber_does_not_cost_the_stop,

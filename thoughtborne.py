@@ -718,7 +718,7 @@ class ThoughtborneApp:
         # never reads an unset attribute before the loop's first tick.
         self._recording_loop_last_tick = time.monotonic()
 
-        # Live transcriber reference (for sending audio chunks during recording)
+        # The live session of the running recording, if it has one
         self._active_live_transcriber = None
 
         # Fallback transcriber for empty Soniox Live transcripts (Issue #1).
@@ -1659,13 +1659,7 @@ class ThoughtborneApp:
             # start -- PTT stops on the trigger release and needs no stop hints.
             self._emit_rec_strip()
 
-            # Start live streaming session if transcriber supports it
-            if self.transcriber.is_live:
-                self._active_live_transcriber = self.transcriber
-                if not self._active_live_transcriber.start_session():
-                    logger.error("Failed to start live streaming session")
-                    logger.warning("Live session failed to start")
-                    self._active_live_transcriber = None
+            self._start_live_session()
         else:
             # Already recording. The mis-trigger net first (#152): a physically
             # held stop key names the intended action better than the toggle
@@ -1687,6 +1681,22 @@ class ThoughtborneApp:
                 self._resume_recording(self._show('start_recording'))
                 return
             logger.debug("start_recording ignored - already recording (no mis-trigger detected)")
+
+    def _start_live_session(self):
+        """Give the recording that just began a live session, if the engine is a live
+        one. Both start paths come through here (#251).
+
+        The field is set in any case: an older session still in it would put its text
+        into this dictation. And a session that cannot start costs neither the
+        recording nor push-to-talk: the text then comes from the saved file."""
+        live = None
+        if self.transcriber.is_live:
+            try:
+                live = self.transcriber.start_session(self.audio_recorder.frames)
+            except Exception as e:
+                logger.error(f"Live session could not start, the text will come from the "
+                             f"saved recording: {e}", exc_info=True)
+        self._active_live_transcriber = live
 
     def _emit_rec_strip(self, paused=False):
         """The recording strip in its running or its paused form (#350). Both
@@ -1713,8 +1723,7 @@ class ThoughtborneApp:
             self._resume_recording(self._show('pause_recording'))
             return
 
-        # The switch first, so capture stops at once; the live session last,
-        # because ending it can take seconds on this listener thread.
+        # The switch first, so capture stops at once.
         self.audio_recorder.set_paused(True)
         live = self._active_live_transcriber
         self._active_live_transcriber = None
@@ -1732,25 +1741,28 @@ class ThoughtborneApp:
         self._emit_rec_strip()
 
     def _stop_prologue(self, debounce_action=None):
-        """The shared prologue of the five stop paths (#330): stop the recorder,
-        take the crash-safety sidecar, stamp `debounce_action`'s stop-debounce
-        slot -- None for the paths that have no insert-last-text branch to guard
-        (the no-insert action, and the PTT stop for its own documented reason) --
-        then capture the live transcriber BEFORE clearing the field, so a
-        mid-recording engine switch still hands the session that recorded to the
-        worker, and log the duration. A recording that had a pause never hands
-        over a live transcriber: its session ended at the first pause, so where
-        the engine in charge is the live one, the Soniox file engine takes the
-        saved file instead, as an ordinary file run (D-034).
+        """The shared prologue of the five stop paths (#330): take the live session
+        out of its field, stop the recorder, take the crash-safety sidecar, stamp
+        `debounce_action`'s stop-debounce slot -- None for the paths that have no
+        insert-last-text branch to guard (the no-insert action, and the PTT stop
+        for its own documented reason) -- and log the duration. The session comes
+        before the stop because a recording started while the microphone still
+        closes puts its own into the field (#251). After a mid-recording engine
+        switch the worker still gets the session that recorded, not the engine
+        now in charge. A recording that had a pause never hands over a live
+        transcriber: its session ended at the first pause, so where the engine in
+        charge is the live one, the Soniox file engine takes the saved file
+        instead, as an ordinary file run (D-034).
 
         Returns (frames, duration, sidecar, recording_transcriber)."""
         had_pause = self.audio_recorder.had_pause   # this recording's, read before the stop
+        live = self._active_live_transcriber
+        self._active_live_transcriber = None
         frames, duration = self.audio_recorder.stop_recording()
         sidecar = self.audio_recorder.take_finished_sidecar()
         if debounce_action is not None:
             self._stop_insert_debounce[debounce_action] = time.time()
-        recording_transcriber = self._active_live_transcriber or self.transcriber
-        self._active_live_transcriber = None
+        recording_transcriber = live or self.transcriber
         if had_pause and recording_transcriber.is_live:
             try:
                 recording_transcriber = self._soniox_file_transcriber()
@@ -1940,12 +1952,7 @@ class ThoughtborneApp:
             return
         self._ptt_owns_recording = True
 
-        # Start live streaming session if the transcriber supports it (same as W).
-        if self.transcriber.is_live:
-            self._active_live_transcriber = self.transcriber
-            if not self._active_live_transcriber.start_session():
-                logger.error("Failed to start live streaming session (push-to-talk)")
-                self._active_live_transcriber = None
+        self._start_live_session()
 
     def _ptt_stop_and_insert(self):
         """Stop a PTT-owned recording and start processing, using the configured
@@ -2341,9 +2348,8 @@ class ThoughtborneApp:
         thread in the hotkey case, so console output goes through logger.*
         only (#11). No call in here blocks unbounded: stop_recording() closes
         the stream on a bounded #128 budget (~4 s worst case on a driver-wedged
-        device: 2 s lock-acquire + 2 s close-join), cancel_session() has a hard
-        join budget (~6 s worst case), and save_recording() is local file I/O
-        plus MP3 encode.
+        device: 2 s lock-acquire + 2 s close-join), cancel_session() returns at
+        once, and save_recording() is local file I/O plus MP3 encode.
         """
         with self._salvage_lock:
             if self._salvage_done or not self.audio_recorder.is_recording:
@@ -2540,12 +2546,6 @@ class ThoughtborneApp:
             if self.audio_recorder.is_recording:
                 self.audio_recorder.record_chunk()
 
-                # Send last chunk to live transcriber if active. Bound locally:
-                # stop, cancel and pause clear the field from the listener thread.
-                live = self._active_live_transcriber
-                if live is not None and self.audio_recorder.frames:
-                    live.send_audio_chunk(self.audio_recorder.frames[-1])
-
             elif self.audio_recorder.recording_aborted:
                 # Device-loss endgame (#49 layer 4): record_chunk() gave up
                 # (mic gone, reinit failed). Consume the flag once and turn
@@ -2582,7 +2582,7 @@ class ThoughtborneApp:
 
         # Don't touch a NEW session's live state: if the user already started
         # the next recording, _active_live_transcriber belongs to it; the old
-        # session dies via Soniox's idle timeout / the next start_session().
+        # session dies via Soniox's idle timeout.
         if not self.audio_recorder.is_recording:
             live = self._active_live_transcriber
             self._active_live_transcriber = None

@@ -29,8 +29,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   inserted text (#28).** Until now every station was tested on its own, so a mistake
   between two of them went unnoticed. The new driver, `test_dictation_path.py`, also
   checks that a recording survives an exit, a crash, a failed save and a lost microphone.
-  One case is still marked as a known failure: with Soniox Live, the text of a second
-  dictation started right after the first can end up in the first one (#251).
 
 ### Changed
 
@@ -50,10 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   seconds to say "no connection". Now ElevenLabs says so after 5 seconds and Soniox,
   which has two addresses, after 10. When only the first of the two does not answer, the
   text now comes about 16 seconds sooner. Soniox Live, which connects at the start of a
-  recording, goes from 10 seconds to the same limit, which halves the time the hotkeys
-  hang there on a dead connection. Groq still tries up to three times before it gives up,
-  because that also bridges a short overload of the service. The limits for uploading and
-  for waiting on a transcript are unchanged (#352, #253).
+  recording, goes from 10 seconds to the same limit. Groq still tries up to three times
+  before it gives up, because that also bridges a short overload of the service. The
+  limits for uploading and for waiting on a transcript are unchanged (#352, #253).
 - **The settings window and the setup wizard open in German on a German Windows.**
   When no language is stored in the settings yet, they follow the Windows display
   language: German there, English everywhere else. A language picked with the header
@@ -83,6 +80,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Soniox Live delivers the whole text, or it comes from the saved recording.** Soniox
+  Live transcribes while you speak, and until now it could lose words without saying so.
+  What you said before the connection stood, usually in the first half second, was
+  missing from the text, and with push-to-talk from the recording too. On a congested
+  line a piece could be missing in the middle, and a connection that broke right at the
+  stop could leave half a text. Now the audio waits until it can be sent, and a live text
+  counts only when Soniox has confirmed the end of the whole recording. Otherwise the
+  Soniox file engine transcribes the saved recording, as it already did when a live
+  session broke off. On a bad connection that decision takes up to 10 seconds after the
+  stop; a normal dictation is as fast as before (#251).
+- **With Soniox Live, two quick dictations no longer mix, and start, cancel and pause no
+  longer wait for the network.** When a new recording started while the last one was
+  still being saved, the first text could get the words of the second. And on a slow or
+  dead line those three keys could block every hotkey, for seconds or for good. Now each
+  recording has a connection of its own, and none of them waits for it. The self-test
+  (`Ctrl+Alt+T`) no longer ends the live session of a running recording either (#251).
 - **A stop key no longer inserts the text of an older recording.** Pressed while nothing
   is being recorded, `Ctrl+Alt+A`, `D` and `H` insert the last transcript again. If the
   last recording was still being transcribed or had failed, that was the text of the one

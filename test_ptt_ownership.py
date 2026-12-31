@@ -224,6 +224,7 @@ class _FakeApp:
     _stop_action = tb.ThoughtborneApp._stop_action
     on_stop_recording_keyboard = tb.ThoughtborneApp.on_stop_recording_keyboard
     on_pause_recording = tb.ThoughtborneApp.on_pause_recording
+    _start_live_session = tb.ThoughtborneApp._start_live_session
     _show = tb.ThoughtborneApp._show
     # #340: _show asks which combos another application holds first, so its real
     # derivation comes along -- on a None manager, the pre-registration state in

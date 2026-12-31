@@ -50,7 +50,7 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-031 | Hotkey suspend: the armed state ends only through visible user actions; crash recovery is the tool restart | Active |
 | D-032 | The built-in default may be a provider that trains by default; the opt-out is the user's own, documented step | Active |
 | D-033 | The settings app opens in German on a German Windows display language, English otherwise; a stored choice wins | Active; supersedes D-015, amends D-020 |
-| D-034 | Pause: a sub-state of the running recording on `Ctrl+Alt+P`; the start key resumes | Active |
+| D-034 | Pause: a sub-state of the running recording on `Ctrl+Alt+P`; the start key resumes | Active; 2026-12-30 addendum (#251) — ending the live session no longer makes a resume wait |
 
 ---
 
@@ -2427,3 +2427,7 @@ citing this entry.
 Respects D-001, D-018 (the paused strip stays inside the frame and is never red),
 D-019 (dated addendum there), D-024, D-026, D-027, D-029 and D-030. Supersedes
 nothing.
+
+**2026-12-30 addendum (#251).** Ending the live session no longer waits for the
+network, so a resume pressed right after the pause no longer waits for it either.
+Everything else in this entry stands.

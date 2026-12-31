@@ -638,8 +638,7 @@ ELEVENLABS_API_KEY = _ENV_VALUES.get('ELEVENLABS_API_KEY')
 # Groq takes up to three times as long: its SDK repeats a failed attempt twice, left on
 # because that also bridges a short overload.
 # Soniox Live is stricter: websockets also counts the limit for the whole opening, so a
-# dead first address uses it up and the text comes from the file engine. Its connect holds
-# up the hotkeys, or the recording loop when push-to-talk started the recording (#131).
+# dead first address uses it up and the text comes from the file engine.
 CONNECT_TIMEOUT_SECONDS = 5.0
 
 # ===== DICTATION LANGUAGES, ALL ENGINES (#8) =====
@@ -700,31 +699,17 @@ SONIOX_ASYNC_DELETE_TIMEOUT_SECONDS = 5.0
 SONIOX_WS_URL = "wss://stt-rt.soniox.com/transcribe-websocket"
 SONIOX_RT_MODEL = "stt-rt-v6"
 SONIOX_LIVE_FINALIZE_DELAY = 0.2    # Seconds of silence to send before finalize
-SONIOX_LIVE_FINALIZE_TIMEOUT = 10.0  # Max seconds to wait for finalize response
-
-# Block 2: Producer-Consumer queue between recording loop and WebSocket send.
-# Audio chunks are handed off to a dedicated sender thread via this queue so
-# TCP backpressure on _ws.send() never blocks the recording loop (and never
-# stalls PyAudio capture or the BT pipeline). When the queue is full (sender
-# can't drain fast enough), new chunks are dropped — the live transcript gets
-# a gap, but the MP3 archive is unaffected because frames are kept in the
-# recording loop independently of this queue.
-#
-# Default 50 ≈ 3.2 s buffer (CHUNK=1024 / RATE=16000 → ~64 ms per chunk).
-# Larger values absorb longer TCP stalls but increase the chance of a Soniox
-# "prolonged buffering" disconnect when the burst eventually flushes.
-SONIOX_LIVE_QUEUE_MAX_CHUNKS = 50
-# Max seconds _close_session_internal() waits for the sender thread to exit.
-SONIOX_LIVE_SENDER_JOIN_TIMEOUT = 3.0
-# Max seconds transcribe() waits for the sender to drain queued finalize items
-# (silence + finalize command + EOS) before falling through to receiver wait.
-SONIOX_LIVE_FINALIZE_DRAIN_TIMEOUT = 5.0
+# Max seconds to wait for the text once the stopped recording is saved, for whatever is still
+# missing then: the connection, audio not sent yet, the answer. After that the text comes
+# from the saved recording. Not shorter: Soniox took 7.5 s for a 12 s dictation that
+# reached it all at once (#251).
+SONIOX_LIVE_FINALIZE_TIMEOUT = 10.0
+# How often the session looks for new audio while no answer comes in. A chunk is 64 ms.
+SONIOX_LIVE_POLL_SECONDS = 0.03
 # Max seconds ws.close() waits for Soniox to drop the connection once the
 # closing handshake is under way (#345). After `finished` Soniox answered the
-# close within 11-76 ms but kept the connection open ~1.1 s, and that wait sat
-# between the final transcript and its insert. On a mid-stream cancel its
-# close frame took 110-195 ms, once longer; a cancel needs no answer, so a
-# cut-off handshake there costs nothing.
+# close within 11-76 ms but kept the connection open ~1.1 s. The text does not wait
+# for it, and nothing else needs the connection any more.
 SONIOX_LIVE_CLOSE_TIMEOUT = 0.2
 
 # ===== SONIOX ENDPOINTING (#121) =====

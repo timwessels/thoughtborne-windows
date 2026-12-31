@@ -2093,10 +2093,11 @@ class _FakeResponse:
 
 
 class _FakeWebSocket:
-    """A websockets sync connection as start_session uses it: it sends the config
-    JSON, then the receiver thread reads until a 'finished' message. Answering
-    that on the first recv ends the receiver at once, so the lane needs no
-    timeouts and leaves no thread behind."""
+    """A websockets sync connection as a live session uses it: it sends the config
+    JSON, then reads until a 'finished' message. Answering that on the first recv
+    ends the session at once, so the lane needs no timeouts and leaves no thread
+    behind."""
+    socket = types.SimpleNamespace(shutdown=lambda how: None, close=lambda: None)
 
     def __init__(self, sent):
         self._sent = sent
@@ -2434,12 +2435,11 @@ def test_soniox_context_live_config():
     the tool sends it before a single audio chunk moves. Since #341 the lane also
     pins where the key travels: as a Bearer header handed to `connect()` for the
     handshake, and not in that config JSON. And it pins the two limits `connect()`
-    gets: the shared `open_timeout`, since the hotkeys are frozen while it connects
-    (#352, #253), and the `close_timeout` cap, so a finished dictation no longer
-    waits out the ~1.1 s Soniox keeps the connection open (#345).
+    gets: the shared `open_timeout` (#352) and the `close_timeout` cap below the ~1.1 s
+    that Soniox keeps a finished connection open (#345).
 
     `websockets` is injected into sys.modules rather than installed -- the import
-    in start_session is lazy, so the fake is what it finds, and the lane runs
+    in _connect is lazy, so the fake is what it finds, and the lane runs
     wherever the ladder runs. Everything is restored afterwards: a leftover entry
     there would poison every later import in this process."""
     try:
@@ -2491,10 +2491,11 @@ def test_soniox_context_live_config():
             (config.SONIOX_ENDPOINT_SENSITIVITY,
              config.SONIOX_ENDPOINT_LATENCY_ADJUSTMENT_LEVEL,
              config.SONIOX_MAX_ENDPOINT_DELAY_MS) = endpointing
-            tx = transcriber.SonioxLiveTranscriber()
+            live = transcriber.SonioxLiveTranscriber().start_session([])
             try:
-                check(tx.start_session() is True,
-                      f"live {label}: start_session() did not report success")
+                live._thread.join(20)
+                check(not live._thread.is_alive(),
+                      f"live {label}: the session does not end with 'finished'")
                 check(len(sent) >= 1,
                       f"live {label}: nothing was sent on the WebSocket")
                 body = json.loads(sent[0]) if sent else {}
@@ -2510,7 +2511,7 @@ def test_soniox_context_live_config():
                       f"live {label}: connect() gets open_timeout={limit!r}, "
                       f"expected CONNECT_TIMEOUT_SECONDS")
                 # #345: the close is capped below the ~1.1 s Soniox keeps the
-                # connection after `finished`, or the insert waits that out.
+                # connection after `finished`.
                 cap = opened[0].get("close_timeout") if opened else None
                 check(cap == transcriber.SONIOX_LIVE_CLOSE_TIMEOUT
                       and 0 < config.SONIOX_LIVE_CLOSE_TIMEOUT < 1,
@@ -2543,7 +2544,7 @@ def test_soniox_context_live_config():
                           f"nothing personalized the config JSON stays what it was "
                           f"before #121/#206, field for field")
             finally:
-                tx.cancel_session()
+                live.cancel_session()
     finally:
         for name, module in saved_modules.items():
             if module is absent:

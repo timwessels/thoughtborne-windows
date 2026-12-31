@@ -100,11 +100,13 @@ import sys
 import types
 import ctypes
 import inspect
+import json
 import logging
 import queue
 import shutil
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 # ---- stub the Windows-only modules audio_handler imports at top (mirrors
@@ -1219,11 +1221,28 @@ def test_fallback_transcriber_is_built_once_and_a_failed_build_is_an_outage():
 
 # ---- #350: an ended live session never delivers a partial text -------------
 def test_ended_live_session_returns_no_text():
-    """Drives the real transcribe() on a session opened by hand: a real sender
-    thread over a fake socket, the receiver's result already in."""
-    class FakeSocket:
+    """Drives the real session thread and transcribe() over a fake connection, whose
+    answers so far are the final tokens of half a dictation."""
+    class FakeConnection:
+        socket = types.SimpleNamespace(shutdown=lambda how: None, close=lambda: None)
+
+        def __init__(self):
+            self.answers = queue.Queue()
+            self.answers.put({"tokens": [{"text": text, "is_final": True}
+                                         for text in ("Half a", " dictation.")]})
+
         def send(self, item):
-            pass
+            if item == "":
+                self.answers.put({"finished": True})
+
+        def recv(self, timeout):
+            try:
+                answer = self.answers.get(timeout=timeout)
+            except queue.Empty:
+                raise TimeoutError from None
+            if answer is None:
+                raise ConnectionError("the connection broke")
+            return json.dumps(answer)
 
         def close(self):
             pass
@@ -1232,14 +1251,15 @@ def test_ended_live_session_returns_no_text():
         def _ensure_directories(self):   # the real one creates history/transcripts/
             pass
 
+        def _connect(self):
+            return FakeConnection()
+
     def session_with_tokens():
-        live = Live()
-        live._ws, live._send_queue = FakeSocket(), queue.Queue()
-        live._session_active = True
-        live._final_tokens = ["Half a", " dictation."]
-        live._result_ready.set()
-        live._sender_thread = threading.Thread(target=live._sender_loop, daemon=True)
-        live._sender_thread.start()
+        live = Live().start_session([])
+        deadline = time.monotonic() + 20
+        while not live._final_tokens:
+            assert time.monotonic() < deadline, "precondition: the session never got its tokens"
+            time.sleep(0.005)
         return live
 
     previous = tr.SONIOX_API_KEY
@@ -1252,8 +1272,9 @@ def test_ended_live_session_returns_no_text():
         cancelled = session_with_tokens()
         cancelled.cancel_session()            # what the first pause does
         dropped = session_with_tokens()
-        dropped._session_active = False       # what the receiver does on a disconnect
+        dropped._ws.answers.put(None)         # what a disconnect looks like
         for name, live in (("cancelled", cancelled), ("dropped", dropped)):
+            live._thread.join(20)
             assert live._final_tokens, f"precondition: the {name} session kept its tokens"
             text = live.transcribe("x.mp3", 1.0)
             assert text == "", f"a {name} session delivered a partial text: {text!r}"

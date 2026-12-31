@@ -71,7 +71,7 @@ POLL_INTERVAL_MS = 250                        # root.after cadence for that wait
 # Settings-side POST-ACK grace budget (#202): the app switches to this the moment the
 # signal file is gone (the tool's ACK). It must cover the tool's own clean shutdown,
 # which salvages an in-flight recording before any teardown. 45s covers the recomputed
-# worst case with reserve: ~4s salvage (stream close, #128) + ~6s cancel_session join +
+# worst case with reserve: ~4s salvage (stream close, #128) +
 # a per-thread stop_program join(timeout=5) for each stuck processing thread (two hung
 # transcriptions = 10s) + the MP3 encode + a pending server clean-up, which keeps the
 # process alive after "Program ended" (#343 ElevenLabs: a 2s delay, then one delete,

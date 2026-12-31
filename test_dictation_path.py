@@ -9,7 +9,7 @@ The other drivers check one station each and fake its neighbours, so a mistake B
 two stations stays green there. Here everything between the edges is the shipped code:
 the app with its own constructor, the recording loop, the hotkey callbacks, the crash
 file, the WAV/MP3/transcript files, the output thread, the clipboard insert and the
-Soniox Live client with its threads. Only the edges are fakes:
+Soniox Live client with its thread. Only the edges are fakes:
 
   Microphone    PyAudio and its stream
   Window        the program in front: `keyboard`, `pyperclip`
@@ -26,10 +26,12 @@ app cuts off a saved recording but not off a live stream.
 What the cases pin: each stop key delivers its own dictation in its own way, also behind
 a slow, failed, silent or cancelled one, and while a lost microphone reconnects; pressed
 outside a recording it inserts the text of the last one or nothing, never an older text
-(#353); Soniox Live receives exactly what is recorded, and without it the text comes from
-the saved file; and the audio survives an exit, a kill, a failed save or recovery and a
-lost microphone. The rescue cases carry the most weight, because a broken rescue shows in
-daily use only once a dictation is gone.
+(#353); Soniox Live receives exactly what is recorded and its text is whole, or the text
+comes from the saved file, while no hotkey waits for the network (#251); and the audio
+survives an exit, a kill, a failed save or recovery and a lost microphone. The rescue
+cases carry the most weight, because a broken rescue shows in daily use only once a
+dictation is gone. The live cases come next: hardly anyone here dictates that way, so
+daily use would not show a mistake there.
 
 Each case runs in a process of its own, so a failed one can neither disturb the next nor
 hang the run. Every wait is for a state, never for a time; PATIENCE only ends a wait
@@ -44,10 +46,9 @@ When you change this path:
   - "until #N" marks what the issue #N makes superfluous: delete it there.
 
 Not covered: the start of the program (`run()`: registering hotkeys, arming what an
-earlier run left behind), push-to-talk, the pause, the console's wording, what is said
-while the Soniox Live connection is still opening and a cancel during its session (both
-#251), network trouble during that session, and a dictation on top of three that are still
-being transcribed.
+earlier run left behind), push-to-talk beyond the start of a recording, the pause without
+Soniox Live, the console's wording, the real `websockets` library, and a dictation on top
+of three that are still being transcribed.
 """
 import ctypes
 import json
@@ -111,7 +112,8 @@ with mock.patch.multiple(
         ARCHIVE_FOLDER=DISK / "audio", TEXT_ARCHIVE_FOLDER=DISK / "transcripts",
         SONIOX_API_KEY="test-key",
         SIDECAR_FLUSH_SECONDS=0.05,
-        AUDIO_STALL_TIMEOUT_SECONDS=60):    # a busy test machine is not a lost microphone
+        # a busy test machine is neither a lost microphone nor a dead line
+        AUDIO_STALL_TIMEOUT_SECONDS=60, SONIOX_LIVE_FINALIZE_TIMEOUT=60):
     import audio_handler as ah  # noqa: E402
     import transcriber as tr  # noqa: E402
     import thoughtborne as tb  # noqa: E402
@@ -163,8 +165,8 @@ def heard_in(path):
     return heard(*sf.read(str(path)))
 
 
-def heard_live(chunks):
-    return heard(np.frombuffer(b"".join(chunks), "<i2") / 32768, ah.RATE)
+def heard_live(chunks, rate=ah.RATE):
+    return heard(np.frombuffer(b"".join(chunks), "<i2") / 32768, rate)
 
 
 # ---- the edges ---------------------------------------------------------------------
@@ -272,22 +274,59 @@ class FileService(tr.AbstractTranscriber):
         return text
 
 
-class LiveSession:
-    """One WebSocket: collects the audio and answers the end of it with the text."""
+PART = [{"text": "only a pa", "is_final": True}]     # an answer before the end of the audio
 
-    def __init__(self):
-        self.audio = []
+
+class LiveSession:
+    """One WebSocket: collects the audio and answers the end of it with the text, heard at
+    the announced rate. What the real service also sends comes along and is no text: words
+    it still revises, and the marks of an endpoint and of the finalize.
+
+    As in the real library, a send holds a lock while the line takes nothing more, and
+    close() waits for that lock. Only taking the socket away ends such a send, and it
+    takes both calls: shutdown() alone does it on Linux, close() alone on Windows."""
+
+    def __init__(self, service):
+        self.service = service
+        self.audio, self.rate = [], None
         self.answers = queue.Queue()
-        self.closed = False
+        self.closed = self.shut = self.gone = False
+        self.sending = threading.Lock()
+        self.sender = None
+        self.socket = types.SimpleNamespace(shutdown=self._shutdown, close=self._take_away)
+
+    def _shutdown(self, how):
+        self.shut = True
+
+    def _take_away(self):
+        if self.shut:
+            self.gone = True
+            self.answers.put(None)
 
     def send(self, message):
-        if self.closed:
+        self.sender = threading.current_thread()
+        with self.sending:
+            while self.service.stuck and not self.gone:
+                time.sleep(0.002)
+        if self.closed or self.gone:
             raise ConnectionError("send on a closed socket")
         if isinstance(message, bytes):
             self.audio.append(message)
         elif message == "":
-            self.answers.put({"tokens": [{"text": heard_live(self.audio), "is_final": True}],
+            self.answers.put({"tokens": [{"text": "a guess", "is_final": False}]})
+            self.answers.put({"tokens": [{"text": text, "is_final": True} for text in
+                                         (heard_live(self.audio, self.rate), "<end>", "<fin>")],
                               "finished": True})
+        elif "finalize" in message and self.service.breaks_at_the_end:
+            self.answers.put({"tokens": PART})
+            self.answers.put(None)
+            raise ConnectionError("the line broke")
+        elif "finalize" in message and self.service.finishes_early:
+            self.answers.put({"tokens": PART, "finished": True})
+        elif "model" in message:
+            self.rate = json.loads(message)["sample_rate"]
+            if self.service.rejects_the_key:
+                self.answers.put({"error_code": 401, "error_message": "unauthenticated"})
 
     def recv(self, timeout=None):
         try:
@@ -295,24 +334,39 @@ class LiveSession:
         except queue.Empty:
             raise TimeoutError from None        # as the real one does
         if answer is None:
+            # A sender of its own notices the break first: in this order it went unnoticed.
+            if self.sender is not threading.current_thread():
+                self.sender.join(PATIENCE)
             raise ConnectionError("the socket was closed")
         return json.dumps(answer)
 
     def close(self):
-        self.closed = True
+        with self.sending:
+            self.closed = True
         self.answers.put(None)
 
 
 class LiveService:
     def __init__(self):
-        self.down = False
+        self.down = self.rejects_the_key = self.breaks_at_the_end = self.finishes_early = False
+        self.stuck = False                      # the line takes nothing more
+        self.held = None                        # an Event that a connection waits for
+        self.asked = 0                          # connections asked for
         self.sessions = []
 
     def connect(self, url, **kw):
+        held = self.held
+        self.asked += 1
+        if held:
+            held.wait()                         # the case itself ends it, or fails
         if self.down:
             raise OSError("no connection")
-        self.sessions.append(LiveSession())
+        self.sessions.append(LiveSession(self))
         return self.sessions[-1]
+
+    def left_open(self):
+        return ([session for session in self.sessions if not session.closed]
+                + [t.name for t in threading.enumerate() if t.name.startswith("SonioxLive")])
 
 
 # ---- the app between them ------------------------------------------------------------
@@ -350,6 +404,18 @@ class Desk:
         self.until(lambda: self.mic.taken, "what is said is not recorded: "
                                            "the recording loop does not read the microphone")
 
+    def press(self, key):
+        """Press a key that has to come back whatever the network does."""
+        pressed = threading.Thread(target=key, daemon=True)
+        pressed.start()
+        self.until(lambda: not pressed.is_alive(), f"{key.__name__} waits for the network, "
+                                                   "and no other hotkey works meanwhile")
+
+    def push_to_talk(self):
+        """Start a recording as the gesture does: on the recording loop."""
+        gesture = [self.app._ptt_start_recording]
+        self.app._ptt_tick = lambda: gesture.pop()() if gesture else None
+
     def record(self, text, click=True):
         self.app.on_start_recording()
         self.say(text, click)
@@ -358,11 +424,22 @@ class Desk:
         self.record(text)
         stop_key()
 
+    def say_on_a_stuck_line(self, text, click=True):
+        """From here on the live line takes nothing more; returns while a send hangs in it."""
+        self.live.stuck = True
+        self.say(text, click)
+        self.until(lambda: self.live.sessions[-1].sending.locked(),
+                   "nothing is being sent to Soniox Live")
+
     def settle(self):
         """Wait until the app has nothing left to do: what is not there now never comes."""
         self.until(lambda: not any(t.is_alive() for t in self.app.active_threads)
                    and not self.app.output_manager.has_pending_output(),
                    "a dictation never gets done, and none after it arrives")
+        if not self.app.audio_recorder.is_recording:
+            self.until(lambda: not self.live.left_open(),
+                       "a live session outlives its dictation")
+            assert self.app._active_live_transcriber is None, "the app holds on to a session"
         assert self.app.recording_thread.is_alive(), (
             "the recording loop died: no more dictation until a restart")
 
@@ -562,8 +639,6 @@ def case_live_dictations_reach_soniox_whole():
         sent = [chunk for chunk in desk.live.sessions[-1].audio
                 if any(chunk)]                  # without the silence sent to end the session
         spoken = speech(text)
-        if len(sent) == len(spoken) + 1 and sent[-1] == sent[-2]:
-            sent.pop()                          # until #251: the last chunk can go out twice
         assert b"".join(sent) == b"".join(spoken), (
             f"Soniox Live must receive what was recorded, complete and in order; of "
             f"{len(spoken)} chunks it got {len(sent)}, heard as {heard_live(sent)!r}")
@@ -582,9 +657,8 @@ def case_without_a_live_connection_the_saved_file_is_transcribed():
     same(desk.window.got, [("pasted", "live words")], "what arrived in the window")
 
 
-def case_two_quick_live_dictations_do_not_mix():
-    """The second dictation starts while the first is still being saved."""
-    desk = Desk(live_engine=True)
+def save_waits(desk):
+    """Stop a live dictation and hold it in its save; the Event returned lets it go on."""
     saving, go_on = threading.Event(), threading.Event()
 
     def slow_write(*args, **kw):
@@ -595,15 +669,300 @@ def case_two_quick_live_dictations_do_not_mix():
     ah.sf = types.SimpleNamespace(read=sf.read, write=slow_write)
     desk.dictate("first words", desk.app.on_stop_recording_clipboard)
     desk.until(saving.is_set, "the first dictation is never saved")
-    desk.record("the second one", click=False)
+    return go_on
+
+
+# More than the 50 chunks that Soniox Live once held back at most.
+LONG = "the quick brown fox jumps over a lazy dog and then it runs back home again"
+
+
+def case_two_quick_live_dictations_do_not_mix():
+    """The second dictation starts while the first is still being saved. It is the longer
+    one by far, so a list of chunks shared by both would show in the first text."""
+    desk = Desk(live_engine=True)
+    go_on = save_waits(desk)
+    desk.record(LONG, click=False)
     go_on.set()
     desk.until(lambda: desk.window.got, "the first dictation never arrives")
     desk.say(" and its end")
     desk.app.on_stop_recording_clipboard()
     desk.settle()
-    # Live or from the saved file, either way is fine here. Only a live text has the click.
-    same([text.strip(CLICK) for _, text in desk.window.got],
-         ["first words", "the second one and its end"], "what arrived in the window")
+    same([text for _, text in desk.window.got],
+         ["first words#", LONG + " and its end#"], "what arrived in the window")
+
+
+def case_a_live_dictation_started_while_the_microphone_closes_keeps_its_words():
+    """The stop key waits for the microphone to close when push-to-talk starts the next one."""
+    desk = Desk(live_engine=True)
+    ah.AUDIO_CLOSE_LOCK_TIMEOUT = PATIENCE      # the case itself ends the close
+    desk.record("first words")
+    closed = threading.Event()
+    desk.mic.close = lambda: closed.wait(PATIENCE)
+    stop = threading.Thread(target=desk.app.on_stop_recording_clipboard)
+    stop.start()
+    desk.until(lambda: not desk.app.audio_recorder.is_recording, "the stop key does nothing")
+    desk.push_to_talk()
+    desk.until(lambda: len(desk.live.sessions) == 2, "the next start opens no live session")
+    desk.say(LONG, click=False)
+    closed.set()
+    stop.join()
+    desk.until(lambda: desk.window.got, "the first dictation never arrives")
+    desk.say(" and its end")
+    desk.app.on_stop_recording_clipboard()
+    desk.until(lambda: len(desk.window.got) == 2, "the second dictation never arrives")
+    same([text for _, text in desk.window.got],
+         ["first words#", LONG + " and its end#"], "what arrived in the window")
+    desk.settle()
+
+
+def case_a_cancelled_live_dictation_leaves_the_one_before_it_alone():
+    desk = Desk(live_engine=True)
+    go_on = save_waits(desk)
+    desk.record("never mind")
+    desk.app.on_cancel_recording()
+    go_on.set()
+    desk.settle()
+    same(desk.window.got, [("pasted", "first words#")], "what arrived in the window")
+
+
+def live_words_before_the_connection(start):
+    desk = Desk(live_engine=True)
+    desk.live.held = threading.Event()
+    start(desk)
+    desk.until(lambda: desk.app.audio_recorder.is_recording and desk.live.asked,
+               "the start asks for no live connection")
+    desk.say(LONG)
+    desk.live.held.set()
+    desk.app.on_stop_recording_clipboard()
+    desk.settle()
+    same(desk.file.transcribed, [], "texts that came from the file engine instead of live")
+    same(desk.window.got, [("pasted", LONG + "#")], "what arrived in the window")
+
+
+def case_live_words_before_the_connection_count():
+    live_words_before_the_connection(lambda desk: desk.press(desk.app.on_start_recording))
+
+
+def case_live_words_before_the_connection_count_with_push_to_talk():
+    live_words_before_the_connection(Desk.push_to_talk)
+
+
+def live_connection_too_late(start):
+    desk = Desk(live_engine=True)
+    tr.SONIOX_LIVE_FINALIZE_TIMEOUT = 0.3
+    desk.live.held = threading.Event()
+    start(desk)
+    desk.until(lambda: desk.app.audio_recorder.is_recording and desk.live.asked,
+               "the start asks for no live connection")
+    desk.say("live words")
+    desk.app.on_stop_recording_clipboard()
+    desk.until(lambda: desk.window.got, "without a connection no text arrives at all")
+    desk.live.held.set()                        # the connection stands after all
+    desk.settle()
+    same(desk.window.got, [("pasted", "live words")], "what arrived in the window")
+
+
+def case_live_connection_too_late_for_the_text():
+    live_connection_too_late(lambda desk: desk.press(desk.app.on_start_recording))
+
+
+def case_live_connection_too_late_for_the_text_with_push_to_talk():
+    live_connection_too_late(Desk.push_to_talk)
+
+
+def case_live_session_that_cannot_start_with_push_to_talk():
+    desk = Desk(live_engine=True)
+    desk.app._ptt = gesture = object()          # its rules are test_ptt_detector.py's ground
+    with mock.patch.object(tr.SonioxLiveTranscriber, "start_session",
+                           side_effect=RuntimeError("can't start new thread")) as start:
+        desk.push_to_talk()
+        desk.until(lambda: start.called, "the start asks for no live session")
+        desk.say("live words")
+    desk.app.on_stop_recording_clipboard()
+    desk.settle()
+    same(desk.window.got, [("pasted", "live words")], "what arrived in the window")
+    assert desk.app._ptt is gesture, "push-to-talk is off until a restart"
+
+
+def case_live_congestion_leaves_no_gap():
+    desk = Desk(live_engine=True)
+    desk.record("before the jam ", click=False)
+    desk.say_on_a_stuck_line(LONG)
+    desk.live.stuck = False
+    desk.app.on_stop_recording_clipboard()
+    desk.settle()
+    same(desk.window.got, [("pasted", "before the jam " + LONG + "#")],
+         "what arrived in the window")
+
+
+def case_live_line_stuck_at_the_stop():
+    desk = Desk(live_engine=True)
+    tr.SONIOX_LIVE_FINALIZE_TIMEOUT = 0.3
+    desk.record("before the jam ", click=False)
+    desk.say_on_a_stuck_line("never mind")
+    desk.press(desk.app.on_stop_recording_clipboard)
+    desk.settle()
+    same(desk.window.got, [("pasted", "before the jam never mind")],
+         "what arrived in the window")
+
+
+def case_live_break_at_the_stop():
+    desk = Desk(live_engine=True)
+    desk.live.breaks_at_the_end = True
+    desk.dictate("live words", desk.app.on_stop_recording_clipboard)
+    desk.settle()
+    same(desk.window.got, [("pasted", "live words")], "what arrived in the window")
+
+
+def case_live_finished_before_the_end_was_sent():
+    desk = Desk(live_engine=True)
+    desk.live.finishes_early = True
+    desk.dictate("live words", desk.app.on_stop_recording_clipboard)
+    desk.settle()
+    same(desk.window.got, [("pasted", "live words")], "what arrived in the window")
+
+
+def case_live_finished_before_all_audio_was_sent():
+    desk = Desk(live_engine=True)
+    desk.record("before the jam ", click=False)
+    desk.say_on_a_stuck_line("never mind")
+    desk.app.on_stop_recording_clipboard()
+    desk.until(lambda: "finalizing session" in LOG.read_text(encoding="utf-8"),
+               "the live session is never asked for its text")
+    desk.live.sessions[-1].answers.put({"tokens": PART, "finished": True})
+    desk.live.stuck = False
+    desk.settle()
+    same(desk.window.got, [("pasted", "before the jam never mind")],
+         "what arrived in the window")
+
+
+def live_trouble(connecting):
+    """A live dictation that is still connecting, or whose line is stuck."""
+    desk = Desk(live_engine=True)
+    if connecting:
+        desk.live.held = threading.Event()
+        desk.press(desk.app.on_start_recording)
+        desk.say("up to this word", click=False)
+        desk.until(lambda: desk.live.asked, "the start asks for no live connection")
+    else:
+        desk.record("before the jam ", click=False)
+        desk.say_on_a_stuck_line("up to this word", click=False)
+    return desk
+
+
+def live_cancel(connecting):
+    desk = live_trouble(connecting)
+    desk.press(desk.app.on_cancel_recording)
+    if connecting:
+        desk.live.held.set()
+    desk.settle()
+    desk.live.stuck, desk.live.held = False, None
+    desk.dictate("next words", desk.app.on_stop_recording_clipboard)
+    desk.settle()
+    same(desk.window.got, [("pasted", "next words#")], "what arrived in the window")
+
+
+def case_live_cancel_while_connecting():
+    live_cancel(connecting=True)
+
+
+def case_live_cancel_on_a_stuck_line():
+    live_cancel(connecting=False)
+
+
+def live_pause(connecting):
+    """The first pause ends the live session, and the text comes from the file (D-034)."""
+    desk = live_trouble(connecting)
+    desk.press(desk.app.on_pause_recording)
+    if connecting:
+        desk.live.held.set()
+    desk.until(lambda: not desk.live.left_open(), "the live session outlives the pause")
+    desk.press(desk.app.on_pause_recording)
+    desk.say(" and after it")
+    desk.app.on_stop_recording_clipboard()
+    desk.settle()
+    same(desk.live.asked, 1, "live connections asked for")
+    same(desk.window.got, [("pasted", ("" if connecting else "before the jam ")
+                            + "up to this word and after it")], "what arrived in the window")
+
+
+def case_live_pause_while_connecting():
+    live_pause(connecting=True)
+
+
+def case_live_pause_on_a_stuck_line():
+    live_pause(connecting=False)
+
+
+def case_live_exit_on_a_stuck_line():
+    desk = live_trouble(connecting=False)
+    desk.say(" and out")
+    desk.press(desk.app.on_exit_program)
+    desk.until(lambda: not desk.live.left_open(), "the live session outlives the exit")
+    same(offered_for_retry(), ["before the jam up to this word and out"],
+         "what the next start offers for a retry")
+
+
+def case_live_rejected_key():
+    desk = Desk(live_engine=True)
+    desk.live.rejects_the_key = True
+    desk.dictate("live words", desk.app.on_stop_recording_clipboard)
+    desk.settle()
+    same(desk.window.got, [("pasted", "live words")], "what arrived in the window")
+    same(LOG.read_text(encoding="utf-8").count("[AUTH]"), 1, "lines that name the rejected key")
+
+
+def case_live_reads_without_audio_send_nothing_twice():
+    desk = Desk(live_engine=True)
+    desk.record("before the gap", click=False)
+    desk.mic.unplug(comes_back=True)
+    desk.until(lambda: desk.mic.plugged, "the app never opens the microphone again")
+    desk.say(" and after it")
+    desk.app.on_stop_recording_clipboard()
+    desk.settle()
+    sent = [chunk for chunk in desk.live.sessions[-1].audio if any(chunk)]
+    spoken = speech("before the gap", click=False) + speech(" and after it")
+    assert sent == spoken, f"Soniox Live got {len(sent)} chunks of {len(spoken)} recorded ones"
+
+
+def case_the_recording_loop_survives_a_cancel_between_two_looks():
+    """A cancel empties the recorder's list while the loop is at work on it (#249)."""
+    desk = Desk()
+
+    class Recorder:
+        is_recording, recording_aborted, paused, reads, looks = True, False, False, 0, 0
+
+        def record_chunk(self):
+            self.reads += 1
+            return True
+
+        @property
+        def frames(self):
+            self.looks += 1
+            return [bytes(2 * ah.CHUNK)] if self.looks % 2 else []
+
+    desk.app._active_live_transcriber = mock.Mock()
+    desk.app.audio_recorder = recorder = Recorder()
+    desk.until(lambda: recorder.reads > 5 or not desk.app.recording_thread.is_alive(),
+               "the recording loop stands still")
+    assert desk.app.recording_thread.is_alive(), (
+        "the recording loop died: no more dictation until a restart")
+
+
+def case_live_self_test_twice_during_a_recording():
+    desk = Desk(live_engine=True)
+    # not at the app's own rate, like the shipped file: its rate has to be announced (#12)
+    sf.write(str(DISK / "test_audio.wav"),
+             np.frombuffer(b"".join(speech("self test ok")), "<i2").repeat(2), 2 * ah.RATE)
+    desk.record("before the test ", click=False)
+    for _ in range(2):
+        desk.app.handle_test_transcription()
+    desk.say("and after it")
+    desk.app.on_stop_recording_clipboard()
+    desk.settle()
+    same([text for _, text in desk.window.got],
+         ["self test ok#", "self test ok#", "before the test and after it#"],
+         "what arrived in the window")
 
 
 def case_exit_during_a_recording_keeps_it():
@@ -732,11 +1091,7 @@ def case_a_stop_while_the_microphone_reconnects_delivers_the_recording():
 
 CASES = {name.removeprefix("case_"): case for name, case in list(globals().items())
          if name.startswith("case_")}
-PENDING = {     # case -> why it fails, and what it says when it fails for that reason
-    "two_quick_live_dictations_do_not_mix": (                   # until #251: this entry
-        "until #251, the first of the two arrives with the words of the second",
-        "got   ['the second one', 'the second one and its end']"),
-}
+PENDING = {}    # case -> why it fails, and what it says when it fails for that reason
 
 
 # ---- running them --------------------------------------------------------------------
@@ -789,8 +1144,7 @@ def main(wanted=""):
                 print(f"(skipped {name}: {reason})" + (details if wanted else ""))
             elif reason and passed:
                 failed.append(name)
-                print(f"FAIL  {name}: passes now -- take it out of PENDING, unless another "
-                      "live case fails (without a live text there is nothing to mix)")
+                print(f"FAIL  {name}: passes now -- take it out of PENDING")
             elif not passed:
                 failed.append(name)
                 print(f"FAIL  {name}{details}")
