@@ -153,7 +153,20 @@ Updating *is* the install command again — the same one-liner as under [Quick s
 
 An update replaces the files the new release carries and adds the ones it gained; it never deletes. A file an older release left behind stays in the folder — dead weight, nothing that gets in the way.
 
-**Installed somewhere other than the default folder?** Setup updates `%LOCALAPPDATA%\Programs\Thoughtborne` unless `THOUGHTBORNE_INSTALL_DIR` points elsewhere — set that same variable again for the update (`setup.bat` in the install folder does not derive the path on its own), or you end up with a second installation in the default place.
+**Installed somewhere other than the default folder?** Setup updates the installation it set up last, wherever that is. With the variable `THOUGHTBORNE_INSTALL_DIR` you choose the folder yourself. Open PowerShell, enter this line with your own path, and run the one-liner from [Quick start](#quick-start) in the same window:
+
+```
+$env:THOUGHTBORNE_INSTALL_DIR = 'D:\Tools\Thoughtborne'
+```
+
+After that, updates go to this folder, and the Start menu starts the installation there. Setup does not move keys, settings or recordings from one folder to another. You need the line in these cases:
+
+- You are installing into a folder of your own for the first time.
+- You are updating from version 1.3.0 or older. Those versions did not check where your installation is. Without the variable, an update created a second, empty installation in the default folder, even when you double-clicked `setup.bat` in your own folder.
+- You have moved your folder, uninstalled Thoughtborne or reinstalled Windows. Setup then no longer finds the folder by itself.
+- You want to change to another folder. For the default folder, enter `"$env:LOCALAPPDATA\Programs\Thoughtborne"` as the path, with the double quotes.
+
+If your keys, settings and recordings seemed to be gone after an earlier update, they are still in your own folder, and the line above takes you back to it. Anything you dictated with the second installation is in `%LOCALAPPDATA%\Programs\Thoughtborne`, in the folder `history`. Look there before you delete that installation.
 
 ## The settings app
 

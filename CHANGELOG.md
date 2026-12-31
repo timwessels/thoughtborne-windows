@@ -206,6 +206,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   audio a day for each of the two Groq engines. Where the window mentions `Ctrl+Alt+L` or
   `Ctrl+Alt+G` in its explanations, it now says that these are the defaults. An error from
   Groq takes one line on the console, and the log keeps the full error (#127).
+- **An update finds your installation outside the default folder, too.** Whoever had
+  installed into a folder of their own and did not set `THOUGHTBORNE_INSTALL_DIR` again
+  for the update got a second, empty installation in the default folder, and keys,
+  settings and recordings seemed to be gone. Now setup updates the folder it last
+  installed into; the variable still takes precedence. If that folder is on a drive or
+  network share that cannot be reached, setup stops and says so. **If you have a folder of
+  your own and are updating from 1.3.0 or older, set the variable to it once more and run
+  the one-liner.** Do not use `setup.bat` in your folder this time, because that is still
+  the old setup. The same step helps if you already have a second installation: updates
+  and the Start menu then go to your folder again. The READMEs show the line to enter
+  (#176).
+- **`Thoughtborne.bat` no longer takes an installation in a folder of your own for a
+  download folder.** It showed that warning at every start and waited for a key (#176).
+- **Setup and uninstaller go ahead as soon as the tool is closed.** After you closed the
+  console window with the X, both could claim for up to three minutes that Thoughtborne
+  was still running. Now they check whether it really is (#176).
+- **Setup says so when the Start-menu entry is missing.** If Windows did not create it, a
+  warning scrolled by, but the last lines still read "Setup done." (#176).
+- **`Thoughtborne.bat` starts when the name of the Windows user folder contains a closing
+  parenthesis.** Until now it stopped with a syntax error. Found by a test, not seen in
+  use (#176).
 
 ## [1.3.0] - 2026-11-25
 

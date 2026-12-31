@@ -153,7 +153,20 @@ Aktualisieren heißt, den Installationsbefehl erneut auszuführen — denselben 
 
 Ein Update ersetzt die Dateien, die die neue Version mitbringt, und ergänzt die hinzugekommenen; gelöscht wird nie. Eine Datei, die eine ältere Version hinterlassen hat, bleibt im Ordner liegen — totes Gewicht, das niemandem im Weg steht.
 
-**Woanders installiert als im Standardordner?** Das Setup aktualisiert `%LOCALAPPDATA%\Programs\Thoughtborne`, sofern nicht `THOUGHTBORNE_INSTALL_DIR` auf einen anderen Pfad zeigt — diese Variable fürs Update erneut setzen (`setup.bat` aus dem Installationsordner leitet den Pfad nicht selbst ab), sonst entsteht eine zweite Installation am Standardort.
+**Woanders installiert als im Standardordner?** Das Setup aktualisiert die Installation, die es zuletzt eingerichtet hat, egal wo sie liegt. Mit der Variable `THOUGHTBORNE_INSTALL_DIR` bestimmst du den Ordner selbst. Öffne PowerShell, gib diese Zeile mit deinem eigenen Pfad ein und führe im selben Fenster den Einzeiler aus dem [Schnellstart](#schnellstart) aus:
+
+```
+$env:THOUGHTBORNE_INSTALL_DIR = 'D:\Tools\Thoughtborne'
+```
+
+Danach gehen Updates in diesen Ordner, und das Startmenü startet die Installation dort. Keys, Einstellungen und Aufnahmen verschiebt das Setup nicht von einem Ordner in den anderen. Du brauchst die Zeile in diesen Fällen:
+
+- Du installierst zum ersten Mal in einen eigenen Ordner.
+- Du aktualisierst von Version 1.3.0 oder älter. Diese Versionen haben nicht nachgesehen, wo deine Installation liegt. Ohne die Variable legte ein Update eine zweite, leere Installation im Standardordner an, auch beim Doppelklick auf die `setup.bat` in deinem eigenen Ordner.
+- Du hast deinen Ordner verschoben, Thoughtborne deinstalliert oder Windows neu installiert. Dann findet das Setup den Ordner nicht mehr von selbst.
+- Du willst in einen anderen Ordner wechseln. Für den Standardordner gibst du als Pfad `"$env:LOCALAPPDATA\Programs\Thoughtborne"` ein, mit den doppelten Anführungszeichen.
+
+Schienen nach einem früheren Update deine Keys, Einstellungen und Aufnahmen verschwunden, liegen sie weiterhin in deinem eigenen Ordner, und die Zeile oben bringt dich dorthin zurück. Was du mit der zweiten Installation diktiert hast, liegt unter `%LOCALAPPDATA%\Programs\Thoughtborne` im Ordner `history`. Sieh dort nach, bevor du diese Installation löschst.
 
 ## Die Einstellungs-App
 

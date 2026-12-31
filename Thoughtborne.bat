@@ -15,17 +15,24 @@ pushd "%~dp0"
 rem ZIP-lane guard (#188): the release ZIP (git archive, D-006) unpacks this
 rem file beside setup.bat, so double-clicking Thoughtborne.bat in a download
 rem folder runs a misplaced copy that scatters its own .venv/history/.env there.
-rem Warn, but fail-open -- one keypress continues. The two legitimate contexts
-rem stay silent: an installed copy also has no .git and has setup.bat beside it,
-rem so only the install-dir match (cond 1) exempts it; a git clone, its .git.
+rem Warn, but fail-open -- one keypress continues. Silent: the default install dir,
+rem a git clone, and the folder setup.ps1 registered under Installed apps (#176).
+rem The query sits inside the block so that the first two never run it. An entry can
+rem end in a backslash, one from 1.3.0 or older can hold forward slashes; %%~f evens
+rem that out. No variable in the echo lines: cmd parses the block even when it skips
+rem it, and a closing parenthesis in the user name would end it early.
 if /I not "%~dp0"=="%LOCALAPPDATA%\Programs\Thoughtborne\" if not exist "%~dp0.git\" if exist "%~dp0setup.bat" (
-    echo.
-    echo This folder looks like a download folder, not an installed copy.
-    echo To INSTALL Thoughtborne, close this window and run setup.bat instead.
-    echo It installs to %LOCALAPPDATA%\Programs\Thoughtborne with Start-menu entries.
-    echo.
-    echo To just run Thoughtborne from here, press any key to continue.
-    pause >nul
+    set "TB_INSTALLED="
+    for /f "tokens=2,*" %%A in ('%SystemRoot%\System32\reg.exe query "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Thoughtborne" /v InstallLocation 2^>nul') do for %%D in ("%%B\.") do if /I "%~dp0"=="%%~fD\" set "TB_INSTALLED=1"
+    if not defined TB_INSTALLED (
+        echo.
+        echo This folder looks like a download folder, not an installed copy.
+        echo To INSTALL Thoughtborne, close this window and run setup.bat instead.
+        echo It installs into its own folder, not this one, and adds a Start-menu entry.
+        echo.
+        echo To just run Thoughtborne from here, press any key to continue.
+        pause >nul
+    )
 )
 
 set "UV_CMD=uv"

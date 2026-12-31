@@ -54,7 +54,9 @@ SUSPEND_ACK_FILENAME = "hotkeys_suspended"             # tool -> app (the ACK)
 # thoughtborne.py (its _second_instance_running uses this constant) so the
 # settings-side liveness probe and the tool's own guard can never disagree on the
 # name -- a drift would silently break the probe. Changing it is a wire-format
-# change between two processes, hence a constant with a test guard.
+# change between two processes, hence a constant with a test guard. setup.ps1 and
+# uninstall.ps1 carry the name as text for the same probe; test_setup.py holds them
+# to this constant.
 TOOL_MUTEX_NAME = "Thoughtborne-SingleInstance"
 
 # Settings-side PRE-ACK wait budget (#202): after writing the signal, poll this long

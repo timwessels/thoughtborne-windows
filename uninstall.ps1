@@ -77,13 +77,23 @@ function Test-IsThoughtborneDir {
     return $false
 }
 
+function Test-ToolMutex {
+    # The same probe as in setup.ps1, explained there.
+    $mutex = $null
+    try {
+        $held = [System.Threading.Mutex]::TryOpenExisting('Thoughtborne-SingleInstance', [ref]$mutex)
+        if ($held) { $mutex.Dispose() }
+        return $held
+    } catch { return $true }
+}
+
 function Test-ToolRunning {
     param([string]$Dir)
-    # Running-instance guard, log-heartbeat based (the AGENTS.md reliable signal,
-    # mirroring setup.ps1): the tool is running iff thoughtborne.log's mtime is
-    # fresh (< 3 min) AND its tail does not say 'Program ended'. Reads the log, not
-    # the process list (elevation-proof), and NEVER kills the tool -- a running
-    # instance is left alone and the user is asked to close it with Ctrl+Alt+4.
+    # Running-instance guard, mirroring setup.ps1: the tool is running iff
+    # thoughtborne.log's mtime is fresh (< 3 min), its tail does not say 'Program
+    # ended', AND the tool's mutex exists. Not the process list (elevation-proof),
+    # and NEVER kills the tool -- a running instance is left alone and the user is
+    # asked to close it with Ctrl+Alt+4.
     $logFile = Join-Path $Dir 'thoughtborne.log'
     if (-not (Test-Path -LiteralPath $logFile)) { return $false }
     try {
@@ -91,7 +101,7 @@ function Test-ToolRunning {
         $ageMinutes = ((Get-Date) - $log.LastWriteTime).TotalMinutes
         $tail = Get-Content -LiteralPath $logFile -Tail 5 -ErrorAction SilentlyContinue
         $endedCleanly = (($tail -join "`n") -match 'Program ended')
-        return (($ageMinutes -lt 3) -and (-not $endedCleanly))
+        return (($ageMinutes -lt 3) -and (-not $endedCleanly) -and (Test-ToolMutex))
     } catch { return $false }
 }
 

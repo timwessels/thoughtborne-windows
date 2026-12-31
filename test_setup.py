@@ -24,6 +24,8 @@ import xml.etree.ElementTree as ET
 from fnmatch import fnmatch
 from pathlib import Path
 
+from restart_signal import TOOL_MUTEX_NAME
+
 REPO = Path(__file__).resolve().parent
 SHOW = "--show" in sys.argv
 
@@ -138,11 +140,59 @@ def test_fingerprint_refusal_present():
     assert re.search(r"refus", text, re.I), "no refuse path for a non-Thoughtborne dir"
 
 
+def _check_running_condition(name):
+    # #176: refuse only when all three hold. Without the mutex, a tool closed with the
+    # window's X counts as running for minutes; without the 'Program ended' check, a
+    # tool running from another folder blocks this one. The scripts carry the mutex
+    # name as text, so hold it to the one the tool creates.
+    code = "\n".join(ps_code_lines(name))
+    assert "($ageMinutes -lt 3) -and (-not $endedCleanly) -and (Test-ToolMutex)" in code, \
+        f"{name}: the running guard is not 'fresh log, no Program ended, mutex exists'"
+    names = re.findall(r"\$held = \[System\.Threading\.Mutex\]::TryOpenExisting\('([^']+)'", code)
+    assert names == [TOOL_MUTEX_NAME], f"{name}: probes {names}, the tool holds {TOOL_MUTEX_NAME!r}"
+    assert "if ($held) { $mutex.Dispose() }" in code, \
+        f"{name}: the probe keeps its handle, which would block the tool's next start"
+    assert "return $held\n    } catch { return $true }" in code, \
+        f"{name}: the probe does not say 'running' for a held or a denied mutex (elevated tool)"
+
+
 def test_running_instance_guard_present():
+    _check_running_condition("setup.ps1")
     text = read_text("setup.ps1")
     assert "thoughtborne.log" in text, "running-instance guard: no log reference"
     assert "Program ended" in text, "running-instance guard: no 'Program ended' check"
     assert "LastWriteTime" in text, "running-instance guard: no mtime/heartbeat check"
+
+
+def test_install_dir_resolution():
+    # #176: the variable wins, then the folder the last setup registered, then the
+    # default -- and never the script's own location (D-007).
+    code = "\n".join(ps_code_lines("setup.ps1"))
+    assert re.search(r"\$installDir = Resolve-InstallDir$", code, re.M), \
+        "setup.ps1 does not take the install dir from Resolve-InstallDir"
+    m = re.search(r"^function Resolve-InstallDir \{(.*?)^\}", code, re.S | re.M)
+    assert m, "function Resolve-InstallDir not found in setup.ps1"
+    body, pos = m.group(1), -1
+    for step in ("if ($wanted) { return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPath",
+                 "-Name InstallLocation -ErrorAction SilentlyContinue",
+                 "if (-not $entry) { return $default }",
+                 r'if (Test-Path -LiteralPath "$known\thoughtborne.py") { return $known }',
+                 "if (Test-Path -LiteralPath $root) { return $default }", "throw ("):
+        assert body.find(step) > pos, f"Resolve-InstallDir: step missing or out of order: {step}"
+        pos = body.find(step)
+    assert "PSScriptRoot" not in body and "PSCommandPath" not in body, \
+        "Resolve-InstallDir derives the folder from the script's location (D-007)"
+
+
+def test_registered_folder_key_is_shared():
+    # setup.ps1 writes the entry and reads it back, Thoughtborne.bat reads it and
+    # uninstall.ps1 removes it: one key, spelled out in each place.
+    key = r"\Software\Microsoft\Windows\CurrentVersion\Uninstall\Thoughtborne"
+    for name, count in (("setup.ps1", 2), (UNINSTALL, 1), ("Thoughtborne.bat", 1)):
+        found = len(re.findall(re.escape(key) + r"(?=['\"])", read_text(name)))
+        assert found == count, f"{name}: expected the Installed-apps key {count}x, found {found}"
+    assert re.search(r"InstallLocation\s+= \$InstallDir", read_text("setup.ps1")), \
+        "setup.ps1 no longer registers InstallLocation, which update and launcher read"
 
 
 def test_dryrun_present():
@@ -323,6 +373,20 @@ def test_zip_lane_guard():
         "guard does not check for an absent .git directory"
     assert r'if exist "%~dp0setup.bat"' in guard, \
         "guard does not check for setup.bat sitting beside it"
+    # #176: an installation in a custom folder is exempt too. The query sits inside
+    # the block, so the default folder and a git clone never run it; reg.exe has its
+    # full path because cmd searches the current folder first.
+    assert r"%SystemRoot%\System32\reg.exe query" in guard and "/v InstallLocation" in guard, \
+        "guard does not look up the registered install folder"
+    assert r'"%~dp0"=="%%~fD\"' in guard and "if not defined TB_INSTALLED (" in guard, \
+        "guard does not exempt the registered install folder"
+    assert '"tokens=2,*"' in guard and r'("%%B\.")' in guard, \
+        "guard misses a registered folder with a space in it or a backslash at its end"
+    # cmd parses the block even when it is skipped: a ")" out of an unquoted variable
+    # (a user folder like "Tim (x)") would break every start.
+    for ln in guard.splitlines():
+        assert not (ln.strip().startswith("echo") and "%" in ln), \
+            f"guard echoes a variable inside the block: {ln.strip()}"
     # it pauses so the note is readable, then continues
     assert "pause" in guard, "guard does not pause for the note to be read"
     # fail-open: the guard block must never abort -- no exit, no goto out of it
@@ -869,6 +933,9 @@ def test_setup_shortcut_and_registry_failures_wrapped():
     # ...and the closing text is driven by those flags instead of a flat success.
     assert re.search(r"if\s*\(\s*\$shortcutFailed\s+-or\s+\$registryFailed\s*\)", code), \
         "the closing text does not branch on the failure flags (#244)"
+    # #264: a .lnk that silently did not appear has to reach that catch as well.
+    assert re.search(r"if \(-not \(Test-Path -LiteralPath \$lnk\)\) \{ throw ", code), \
+        "a shortcut that did not appear does not throw, so setup reports plain success"
     for needle in ("no Start-menu shortcut", "Installed apps"):
         assert needle in code, f"the closing warnings do not name {needle!r}"
 
@@ -978,6 +1045,7 @@ def test_uninstall_removes_shortcuts():
 def test_uninstall_running_guard():
     # The running guard uses the log heartbeat (like setup.ps1), points at the
     # Ctrl+Alt+4 exit, and NEVER kills the tool.
+    _check_running_condition(UNINSTALL)
     text = read_text(UNINSTALL)
     assert "thoughtborne.log" in text, "running guard: no log reference"
     assert "Program ended" in text, "running guard: no 'Program ended' check"
@@ -1263,6 +1331,8 @@ CASES = [
     test_denylist_covers_user_data,
     test_fingerprint_refusal_present,
     test_running_instance_guard_present,
+    test_install_dir_resolution,
+    test_registered_folder_key_is_shared,
     test_dryrun_present,
     test_local_zip_lane_has_no_download_fallback,
     test_shortcuts,

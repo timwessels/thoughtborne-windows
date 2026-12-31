@@ -192,9 +192,8 @@ function New-ThoughtborneShortcuts {
         $sc.WindowStyle = 1
         $sc.Save()
         # WScript.Shell silently swallows an invalid path -- verify the file landed.
-        if (-not (Test-Path -LiteralPath $lnk)) {
-            Write-Host ("WARNING: shortcut could not be created: {0}" -f $lnk)
-        }
+        # The throw reaches step 7's catch, so the closing lines name it (#264).
+        if (-not (Test-Path -LiteralPath $lnk)) { throw "no file appeared at $lnk" }
     }
 }
 
@@ -291,6 +290,56 @@ function Write-UninstallRegistryEntry {
     }
 }
 
+function Resolve-InstallDir {
+    # Which folder this run installs into (#176): THOUGHTBORNE_INSTALL_DIR, else the
+    # one the last setup registered under Installed apps, else the default. Never the
+    # folder this script lies in: an unpacked ZIP looks like an installation (D-007).
+    # The trims: cmd's  set NAME=D:\TB && ...  puts the space into the value.
+    $wanted = "$env:THOUGHTBORNE_INSTALL_DIR".Trim()
+    # Made absolute, because the next setup and Thoughtborne.bat read it back from the
+    # registry and run from other folders.
+    if ($wanted) { return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($wanted) }
+    $default = Join-Path $env:LOCALAPPDATA 'Programs\Thoughtborne'
+    # -Name yields nothing when the key OR the value is missing, so reading the
+    # property below is safe in a session under Set-StrictMode, too.
+    $entry = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Thoughtborne' `
+                              -Name InstallLocation -ErrorAction SilentlyContinue
+    if (-not $entry) { return $default }
+    try {
+        $known = $entry.InstallLocation.Trim()
+        $root = [System.IO.Path]::GetPathRoot($known)
+    } catch { return $default }
+    # No root: up to 1.3.0 a relative path was registered as typed.
+    if (-not $root) { return $default }
+    if (Test-Path -LiteralPath "$known\thoughtborne.py") { return $known }
+    # The drive is there, the installation is not: moved or deleted, so start afresh.
+    if (Test-Path -LiteralPath $root) { return $default }
+    # An unplugged drive or an offline share: going on would create a second, empty
+    # installation and register that one instead.
+    throw (@(
+        "Thoughtborne is installed in '$known', but that drive or network share cannot be reached."
+        '       Connect it and run setup again. Nothing was changed.'
+        '       To install into the default folder instead, open PowerShell and run these two lines.'
+        '       If only the drive letter has changed, put the new path of your folder into the first one:'
+        '         $env:THOUGHTBORNE_INSTALL_DIR = "$env:LOCALAPPDATA\Programs\Thoughtborne"'
+        '         irm https://github.com/timwessels/thoughtborne-windows/releases/latest/download/setup.ps1 | iex'
+        '       Your keys, settings and recordings stay in the old folder.'
+    ) -join [Environment]::NewLine)
+}
+
+function Test-ToolMutex {
+    # True while a Thoughtborne process lives anywhere in this Windows session: it
+    # holds this mutex (D-004), and Windows drops it with the process, however that
+    # ended. A failed look counts as "held": access denied means an elevated instance.
+    $mutex = $null
+    try {
+        $held = [System.Threading.Mutex]::TryOpenExisting('Thoughtborne-SingleInstance', [ref]$mutex)
+        # Left open, our own handle would keep the name alive and block the next start.
+        if ($held) { $mutex.Dispose() }
+        return $held
+    } catch { return $true }
+}
+
 # --- Main ------------------------------------------------------------------
 
 function Install-Thoughtborne {
@@ -302,8 +351,7 @@ function Install-Thoughtborne {
     $DryRun = $DryRun -or ($env:THOUGHTBORNE_DRYRUN -in @('1', 'true', 'yes'))
 
     # 1) Resolve parameters (Param/Env -> Default).
-    $installDir = if ($env:THOUGHTBORNE_INSTALL_DIR) { $env:THOUGHTBORNE_INSTALL_DIR } `
-                  else { Join-Path $env:LOCALAPPDATA 'Programs\Thoughtborne' }
+    $installDir = Resolve-InstallDir
     $version = if ($env:THOUGHTBORNE_VERSION) { $env:THOUGHTBORNE_VERSION } else { 'latest' }
     # THOUGHTBORNE_ZIP / -Zip (#306, #322): an absolute path to a locally built
     # thoughtborne.zip, staged instead of a release asset -- the maintainer lane
@@ -430,18 +478,20 @@ function Install-Thoughtborne {
     }
 
     # 3) Running-instance guard (only meaningful over an existing install; a fresh
-    #    install has no log, so this passes silently). Per AGENTS.md the log
-    #    heartbeat is the reliable signal: a fresh mtime with no 'Program ended'
-    #    tail means the tool is running. The process-list check is deliberately
-    #    NOT used -- it is unreliable under elevation.
+    #    install has no log, so this passes silently). Refuse only when all three
+    #    hold: this folder's log is fresh, its tail has no 'Program ended', and the
+    #    tool's mutex exists. The log alone refuses for minutes after the console
+    #    window was closed with the X (no 'Program ended'); the mutex alone refuses
+    #    for a tool running from another folder. The process-list check is
+    #    deliberately NOT used -- it is unreliable under elevation.
     $logFile = Join-Path $installDir 'thoughtborne.log'
     if (Test-Path -LiteralPath $logFile) {
         $log = Get-Item -LiteralPath $logFile
         $ageMinutes = ((Get-Date) - $log.LastWriteTime).TotalMinutes
         $tail = Get-Content -LiteralPath $logFile -Tail 5 -ErrorAction SilentlyContinue
         $endedCleanly = (($tail -join "`n") -match 'Program ended')
-        if (($ageMinutes -lt 3) -and (-not $endedCleanly)) {
-            Write-Host "ERROR: Thoughtborne looks like it is running (fresh log, no 'Program ended')."
+        if (($ageMinutes -lt 3) -and (-not $endedCleanly) -and (Test-ToolMutex)) {
+            Write-Host "ERROR: Thoughtborne is running."
             Write-Host "       Close it first with Ctrl+Alt+4, then run setup again."
             $Global:LASTEXITCODE = 1
             return

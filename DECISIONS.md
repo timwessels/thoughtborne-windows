@@ -23,11 +23,11 @@ extended, narrowed, reversed or retired. The entries themselves stay the detail.
 | D-004 | A second instance refuses rather than running deaf | Active; narrowed 2026-09-07 (#269) — the developer opt-out is read from the install directory's `.env` only, per D-017 |
 | D-005 | Settings-app launcher: venv-first (probed), system Python is the rescue lane | Retired 2026-08-21 by D-014 (#223) with the standalone lane; the stdlib-only constraint on the settings-app import chain still holds |
 | D-006 | Release assets: two fixed-name files, the ZIP is `git archive` of the tag | Active |
-| D-007 | In-place update never overwrites the running `setup.bat` | Active |
+| D-007 | In-place update never overwrites the running `setup.bat` | Active; 2026-12-31 addendum (#176) — setup updates the registered install folder, still never one derived from the script's location |
 | D-008 | Startup engine: an explicit `defaults.api` outranks the remembered one | Active; extended 2026-08-16 (#198); the built-in-default `(default)` marker and the fallback note retired by #200, a distinct active-pin tag added 2026-08-21 (#219); precedence untouched; the #178 wizard-preselect lane retired 2026-09-19 by D-028 (#332); 2026-11-17 addendum (#343) — the built-in default is `elevenlabs`, precedence untouched |
 | D-009 | Settings app: one window, focus don't refuse; ignore extends to pending inserts | Active; focus remedy strengthened 2026-08-16 (#203); narrowed 2026-08-21 (#217) — the recording-active ignore is gone |
 | D-010 | Settings app leaves the native ttk theme for `clam` + an explicit style module | Active, partly reversed — the light-over-dark call reversed by the 2026-08-22 addendum (#228); the clam / single-source / WCAG mechanics stand |
-| D-011 | Uninstaller keeps user data by default; the silent lane can never delete it | Active |
+| D-011 | Uninstaller keeps user data by default; the silent lane can never delete it | Active; 2026-12-31 addendum (#176) — the running check also asks for the tool's mutex |
 | D-012 | The self-test default is `Ctrl+Alt+T`; the umlaut lane stays for overrides | Active; narrowed 2026-09-12 by D-023 (#317) — the override lane is removed, the static-default rule stands |
 | D-013 | In-place updates are replace-only; orphaned files from an older release survive | Active |
 | D-014 | Settings is part of the app: no unsaved-changes guard, one exit, one lane | Active; narrowed 2026-09-06 (#239) — the silent language write is corruption-gated; extended 2026-09-07 (#271) — every save restarts, the keyless close branch is gone. Retires D-005 |
@@ -539,6 +539,15 @@ Respects D-006 — the release ZIP still carries `setup.bat` (whole-tree `git
 archive`); the exclusion is a runtime copy-target choice, not an asset change.
 Does not touch D-001 through D-005.
 
+**2026-12-31 addendum (#176).** Without `THOUGHTBORNE_INSTALL_DIR`, setup now installs
+into the folder the last setup registered (`InstallLocation` of the Installed-apps
+entry) if `thoughtborne.py` is still in it, otherwise into the default folder. If the
+drive or share of the registered folder cannot be reached, setup stops, because going on
+would create a second, empty installation and register that one. `Thoughtborne.bat`
+reads the same entry to tell an installation from a download folder. The install folder
+is still never derived from where the script lies, since an unpacked ZIP looks exactly
+like an installation, and the skipped `setup.bat` is unaffected.
+
 ---
 
 ## D-008 — Startup engine: an explicit `defaults.api` outranks the remembered one
@@ -1008,6 +1017,15 @@ existing release asset with no asset change. Respects D-007 — the registry wri
 a separate step with no copy, so the in-place-update self-overwrite guard for
 `setup.bat` is untouched. Does not touch D-001, D-003, D-004, D-005, D-008, D-009,
 or D-010.
+
+**2026-12-31 addendum (#176).** The running check, here and in `setup.ps1`, refuses only
+if a third condition holds as well: the tool's single-instance mutex (D-004) exists. The
+log alone kept saying "running" for up to three minutes after the console window had been
+closed with the X. The two log conditions stay, because the mutex has one name for all
+folders: a tool running from another folder must not block this one. If the look at the
+mutex is denied, the tool counts as running (an elevated instance). Accepted: the mutex
+is visible only within its own Windows session, so a setup started from a remote shell
+does not see a tool on the desktop. The tool is still never killed.
 
 ---
 
